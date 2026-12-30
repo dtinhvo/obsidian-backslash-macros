@@ -516,23 +516,16 @@ export function parseMacros(text: string, defs: MacroDef[] = MACRO_DEFS): Macro[
       continue;
     }
     out.push(matched);
-    if (matched.block) {
-      const body = matched.spans.find((s) => s.role === "body");
-      if (body) {
-        const children = parseMacros(text.slice(body.from, body.to), defs);
-        for (const child of children) {
-          out.push({
-            kind: child.kind,
-            from: child.from + body.from,
-            to: child.to + body.from,
-            block: child.block,
-            spans: child.spans.map((s) => ({
-              role: s.role,
-              from: s.from + body.from,
-              to: s.to + body.from,
-            })),
-          });
-        }
+    // Every visible part can hold macros; children follow their parent.
+    for (const { role, from, to } of matched.spans) {
+      if (role === "syntax") continue;
+      for (const child of parseMacros(text.slice(from, to), defs)) {
+        out.push({
+          ...child,
+          from: child.from + from,
+          to: child.to + from,
+          spans: child.spans.map((s) => ({ role: s.role, from: s.from + from, to: s.to + from })),
+        });
       }
     }
     i = matched.to;

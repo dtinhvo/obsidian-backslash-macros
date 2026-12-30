@@ -81,17 +81,12 @@ function renderMacro(text: string, macro: Macro, defs: MacroDef[]): string {
     }
     if (span.role === "header" || span.role === "before") {
       const format = def?.bracketFormat ?? {};
-      out += formattedPart(format, esc(slice(span)));
+      out += formattedPart(format, renderReadingHtml(slice(span), defs));
       out += esc(format.separator ?? "");
       continue;
     }
-    if (span.role === "body") {
-      const format = formatForRole(def, "body") ?? {};
-      out += formattedPart(format, renderReadingHtml(slice(span), defs));
-      continue;
-    }
-    const format = def?.contentFormat ?? {};
-    out += formattedPart(format, esc(slice(span)));
+    const format = formatForRole(def, span.role) ?? {};
+    out += formattedPart(format, renderReadingHtml(slice(span), defs));
   }
   return out;
 }

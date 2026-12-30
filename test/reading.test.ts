@@ -41,3 +41,10 @@ test("custom command formats its content, bracket and block", () => {
     '<span class="box-inline">&lt;inline&gt;</span>',
   );
 });
+
+test("nested macros render inside the outer span", () => {
+  assert.equal(
+    renderReadingHtml("\\TODO{a \\WIP{b \\TOCITE{c}} d}"),
+    '<span class="backslash-TODO-inline">a <span class="backslash-WIP-inline">b <span class="backslash-TOCITE-inline">[c]</span></span> d</span>',
+  );
+});

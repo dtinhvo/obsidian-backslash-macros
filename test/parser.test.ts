@@ -260,3 +260,15 @@ test("readCommands keeps built-ins and migrates 0.1.0 settings", () => {
   assert.equal(tocite.prefix, "{");
   assert.match(macroCss(old), /\.backslash-TOCITE-inline \{ color: #0000ff; font-weight: 700; \}/);
 });
+
+test("macros nest at any depth in every text part", () => {
+  const found = (text: string) => parseMacros(text).map((m) => [m.kind, text.slice(m.from, m.to)]);
+  assert.deepEqual(found("\\LLM[\\TOCITE{x}]{\\TODO{a \\WIP{b}}}"), [
+    ["LLM", "\\LLM[\\TOCITE{x}]{\\TODO{a \\WIP{b}}}"],
+    ["TOCITE", "\\TOCITE{x}"],
+    ["TODO", "\\TODO{a \\WIP{b}}"],
+    ["WIP", "\\WIP{b}"],
+  ]);
+  assert.deepEqual(found("\\TODO[\\TBD]{body}").map(([k]) => k), ["TODO", "TBD"]);
+  assert.deepEqual(found("\\TODO{`\\TBD` $\\TBD$ \\\\TBD}").map(([k]) => k), ["TODO"]);
+});

@@ -155,34 +155,9 @@ export function planDecorations(
     }
   }
 
-  const clipped: DecorationSpec[] = [];
-  const replaceRanges = replaces.map((r) => [r.from, r.to] as [number, number]);
-  for (const mark of marks) {
-    if (mark.from === mark.to) {
-      if (!replaceRanges.some(([rf, rt]) => rf < mark.from && mark.from < rt)) {
-        clipped.push(mark);
-      }
-      continue;
-    }
-    let pieces: Array<[number, number]> = [[mark.from, mark.to]];
-    for (const [rf, rt] of replaceRanges) {
-      const next: Array<[number, number]> = [];
-      for (const [a, b] of pieces) {
-        if (rt <= a || rf >= b) {
-          next.push([a, b]);
-          continue;
-        }
-        if (rf > a) next.push([a, rf]);
-        if (rt < b) next.push([rt, b]);
-      }
-      pieces = next;
-    }
-    for (const [a, b] of pieces) {
-      if (b > a) clipped.push({ from: a, to: b, type: "mark", className: mark.className });
-    }
-  }
-
-  return [...replaces, ...clipped].sort((a, b) => {
+  // Marks are not cut around nested syntax: an outer mark then strictly contains the
+  // inner one, so CodeMirror nests them by size. Equal ranges have no reliable order.
+  return [...replaces, ...marks].sort((a, b) => {
     if (a.from !== b.from) return a.from - b.from;
     if (a.type !== b.type) return a.type === "replace" ? -1 : 1;
     return a.to - b.to;

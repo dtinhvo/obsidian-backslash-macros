@@ -118,3 +118,17 @@ test("multi-line empty-topic blocks split replacements around newlines", () => {
     assert.ok(replaces.every((r) => !s.slice(r.from, r.to).includes("\n")), s);
   }
 });
+
+test("nested macros: each outer mark strictly contains the inner one", () => {
+  // CodeMirror has no reliable order for equal ranges, so there must be none.
+  const text = "\\TODO{\\WIP{\\TOCITE{x}}}";
+  const marks = plan(text).filter((s) => s.type === "mark");
+  assert.deepEqual(
+    marks.map((s) => [text.slice(s.from, s.to), s.className]),
+    [
+      ["\\WIP{\\TOCITE{x}}", "backslash-TODO-inline"],
+      ["\\TOCITE{x}", "backslash-WIP-inline"],
+      ["x", "backslash-TOCITE-inline"],
+    ],
+  );
+});

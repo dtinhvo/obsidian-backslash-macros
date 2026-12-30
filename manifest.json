@@ -1,7 +1,7 @@
 {
   "id": "backslash-macros",
   "name": "Backslash Macros",
-  "version": "0.1.1",
+  "version": "0.1.3",
   "minAppVersion": "1.5.0",
   "description": "Style backslash commands such as \\TODO{...} and \\NAME[...]{...} in Live Preview and Reading view.",
   "author": "Tinh Vo",
