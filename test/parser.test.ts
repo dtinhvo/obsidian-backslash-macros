@@ -1,0 +1,153 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseMacros, type Macro } from "../src/parser.ts";
+
+function slices(text: string, m: Macro): Array<[string, string]> {
+  return m.spans.map((s) => [s.role, text.slice(s.from, s.to)]);
+}
+
+function assertTiles(text: string, macros: Macro[]): void {
+  for (const m of macros) {
+    assert.equal(m.spans[0]?.from, m.from);
+    assert.equal(m.spans[m.spans.length - 1]?.to, m.to);
+    for (let i = 1; i < m.spans.length; i++) {
+      assert.equal(m.spans[i - 1].to, m.spans[i].from);
+    }
+    for (const s of m.spans) assert.equal(text.slice(s.from, s.to), text.slice(s.from, s.to));
+  }
+}
+
+test("block TODO spans and block flag", () => {
+  const text = "\\TODO[topic]{text}";
+  const ms = parseMacros(text);
+  assert.equal(ms.length, 1);
+  assert.deepEqual(slices(text, ms[0]), [
+    ["syntax", "\\TODO["],
+    ["header", "topic"],
+    ["syntax", "]{"],
+    ["body", "text"],
+    ["syntax", "}"],
+  ]);
+  assert.equal(ms[0].block, true);
+  assertTiles(text, ms);
+});
+
+test("inline TODO and bare TODO", () => {
+  assert.deepEqual(slices("\\TODO{x}", parseMacros("\\TODO{x}")[0]), [
+    ["syntax", "\\TODO{"],
+    ["content", "x"],
+    ["syntax", "}"],
+  ]);
+  assert.equal(parseMacros("\\TODO{x}")[0].block, false);
+  assert.deepEqual(slices("\\TODO", parseMacros("\\TODO")[0]), [["syntax", "\\TODO"]]);
+});
+
+test("WIP block, inline, bare and empty-topic block", () => {
+  assert.deepEqual(slices("\\WIP[idea]{body}", parseMacros("\\WIP[idea]{body}")[0]), [
+    ["syntax", "\\WIP["],
+    ["header", "idea"],
+    ["syntax", "]{"],
+    ["body", "body"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(slices("\\WIP{text}", parseMacros("\\WIP{text}")[0]), [
+    ["syntax", "\\WIP{"],
+    ["content", "text"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(slices("\\WIP", parseMacros("\\WIP")[0]), [["syntax", "\\WIP"]]);
+  assert.deepEqual(slices("\\TODO[]{text}", parseMacros("\\TODO[]{text}")[0]), [
+    ["syntax", "\\TODO[]{"],
+    ["body", "text"],
+    ["syntax", "}"],
+  ]);
+});
+
+test("LLM forms, history slots and nested braces", () => {
+  assert.deepEqual(slices("\\LLM[old]{new}", parseMacros("\\LLM[old]{new}")[0]), [
+    ["syntax", "\\LLM["],
+    ["before", "old"],
+    ["syntax", "]{"],
+    ["content", "new"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(parseMacros("\\LLM[new]"), []);
+  assert.deepEqual(slices("\\LLM{a}", parseMacros("\\LLM{a}")[0]), [
+    ["syntax", "\\LLM{"],
+    ["content", "a"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(slices("\\LLM[a][{r1}][{r2}]{b}", parseMacros("\\LLM[a][{r1}][{r2}]{b}")[0]), [
+    ["syntax", "\\LLM["],
+    ["before", "a"],
+    ["syntax", "][{r1}][{r2}]{"],
+    ["content", "b"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(slices("\\LLM[a {x}]{b {y}}", parseMacros("\\LLM[a {x}]{b {y}}")[0]), [
+    ["syntax", "\\LLM["],
+    ["before", "a {x}"],
+    ["syntax", "]{"],
+    ["content", "b {y}"],
+    ["syntax", "}"],
+  ]);
+});
+
+test("TBD and TOCITE", () => {
+  assert.deepEqual(slices("\\TBD", parseMacros("\\TBD")[0]), [["syntax", "\\TBD"]]);
+  assert.deepEqual(slices("\\TOCITE{2011_Momotenko}", parseMacros("\\TOCITE{2011_Momotenko}")[0]), [
+    ["syntax", "\\TOCITE{"],
+    ["content", "2011_Momotenko"],
+    ["syntax", "}"],
+  ]);
+});
+
+test("multi-line block with brace on next line", () => {
+  const text = "\\WIP[idea]\n{\ntext\n}";
+  assert.deepEqual(slices(text, parseMacros(text)[0]), [
+    ["syntax", "\\WIP["],
+    ["header", "idea"],
+    ["syntax", "]\n{"],
+    ["body", "\ntext\n"],
+    ["syntax", "}"],
+  ]);
+  assertTiles(text, parseMacros(text));
+});
+
+test("nested LLM inside WIP block body", () => {
+  const text = "\\WIP[x]{\n\\LLM{new}\n}";
+  const nested = parseMacros(text);
+  assert.deepEqual(nested.map((m) => m.kind), ["WIP", "LLM"]);
+  assert.equal(nested[1].from, "\\WIP[x]{\n".length);
+  assertTiles(text, nested);
+});
+
+test("non-macros and guards", () => {
+  for (const s of [
+    "\\\\TODO{x}",
+    "\\TODOx",
+    "\\LLM x",
+    "\\TODO{unclosed",
+    "\\LLM{a\n\nb}",
+    "`\\TODO{x}`",
+    "```\n\\TODO{x}\n```",
+    "$\\LLM{a}$",
+    "$$\\TODO{x}$$",
+  ]) {
+    assert.deepEqual(parseMacros(s), [], `should skip: ${s}`);
+  }
+  assert.equal(parseMacros("\\\\\\TODO{x}").length, 1);
+  assert.equal(parseMacros("100% \\TODO{x}").length, 1);
+});
+
+test("whitespace between command and bracket, fenced tilde code", () => {
+  const spaced = "\\TODO [topic]{text}";
+  assert.deepEqual(slices(spaced, parseMacros(spaced)[0]), [
+    ["syntax", "\\TODO ["],
+    ["header", "topic"],
+    ["syntax", "]{"],
+    ["body", "text"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(parseMacros("~~~\n\\TODO{x}\n~~~"), []);
+});
