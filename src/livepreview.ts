@@ -141,7 +141,7 @@ export function planDecorations(
       }
     } else {
       const opener = macro.spans[0];
-      addReplace(opener.from, opener.to, label);
+      addReplace(opener.from, opener.to, label, `prism-${macro.kind.toLowerCase()}-header`);
       if (bodyIndex >= 0) {
         const closing = macro.spans[bodyIndex + 1];
         if (closing?.role === "syntax") addReplace(closing.from, closing.to, "");
@@ -152,6 +152,12 @@ export function planDecorations(
   const clipped: DecorationSpec[] = [];
   const replaceRanges = replaces.map((r) => [r.from, r.to] as [number, number]);
   for (const mark of marks) {
+    if (mark.from === mark.to) {
+      if (!replaceRanges.some(([rf, rt]) => rf < mark.from && mark.from < rt)) {
+        clipped.push(mark);
+      }
+      continue;
+    }
     let pieces: Array<[number, number]> = [[mark.from, mark.to]];
     for (const [rf, rt] of replaceRanges) {
       const next: Array<[number, number]> = [];

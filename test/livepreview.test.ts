@@ -25,7 +25,13 @@ test("collapsed inline and block forms", () => {
     { from: 13, to: 17, type: "mark", className: "prism-todo-body" },
     { from: 17, to: 18, type: "replace", text: "" },
   ]);
-  assert.deepEqual(plan("\\TODO[]{body}")[0], { from: 0, to: 8, type: "replace", text: "(TODO)" });
+  assert.deepEqual(plan("\\TODO[]{body}")[0], {
+    from: 0,
+    to: 8,
+    type: "replace",
+    text: "(TODO)",
+    className: "prism-todo-header",
+  });
   assert.deepEqual(plan("\\TBD")[0], { from: 0, to: 4, type: "replace", text: "...", className: "prism-tbd" });
   assert.deepEqual(plan("\\TODO").map((s) => s.text ?? s.className), ["(TODO)"]);
   assert.deepEqual(plan("\\WIP{text}").find((s) => s.type === "mark")?.className, "prism-wip-inline");

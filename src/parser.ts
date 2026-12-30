@@ -201,10 +201,11 @@ function parseTodoWip(
   if (text[p] === "{") {
     const body = readGroup(text, p, "{");
     if (!body) return null;
-    const spans: MacroSpan[] = [];
-    addSpan(spans, "syntax", start, body.innerFrom);
-    addSpan(spans, "content", body.innerFrom, body.innerTo);
-    addSpan(spans, "syntax", body.innerTo, body.end);
+    const spans: MacroSpan[] = [
+      { role: "syntax", from: start, to: body.innerFrom },
+      { role: "content", from: body.innerFrom, to: body.innerTo },
+      { role: "syntax", from: body.innerTo, to: body.end },
+    ];
     return {
       kind: name as MacroKind,
       from: start,
