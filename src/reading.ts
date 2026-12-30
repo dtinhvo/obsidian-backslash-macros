@@ -1,0 +1,195 @@
+import type { Plugin } from "obsidian";
+import { parseMacros, type Macro, type MacroSpan } from "./parser.ts";
+
+const SKIP_SELECTOR = [
+  "code",
+  "pre",
+  "script",
+  "style",
+  "mjx-container",
+  ".math",
+  ".prism-macros-skip",
+  ".prism-llm-before",
+  ".prism-llm-after",
+  ".prism-todo-inline",
+  ".prism-todo-header",
+  ".prism-todo-body",
+  ".prism-wip-inline",
+  ".prism-wip-header",
+  ".prism-wip-body",
+  ".prism-tocite",
+  ".prism-tbd",
+].join(", ");
+
+const BLOCK_SELECTOR = "p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote";
+
+function esc(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function findSpan(macro: Macro, role: MacroSpan["role"]): MacroSpan | undefined {
+  return macro.spans.find((s) => s.role === role);
+}
+
+function renderMacro(text: string, macro: Macro): string {
+  const slice = (span: MacroSpan | undefined): string =>
+    span ? text.slice(span.from, span.to) : "";
+
+  if (macro.kind === "TBD") return '<span class="prism-tbd">...</span>';
+
+  if (macro.kind === "TOCITE") {
+    const content = findSpan(macro, "content");
+    return `<span class="prism-tocite">[${esc(slice(content))}]</span>`;
+  }
+
+  if (macro.kind === "LLM") {
+    const before = findSpan(macro, "before");
+    const content = findSpan(macro, "content");
+    const afterHtml = `<span class="prism-llm-after">${esc(slice(content))}</span>`;
+    if (!before) return afterHtml;
+    return `<span class="prism-llm-before">${esc(slice(before))}</span> ${afterHtml}`;
+  }
+
+  const name = macro.kind === "TODO" ? "todo" : "wip";
+  const content = findSpan(macro, "content");
+  if (!macro.block) {
+    const inner = content ? esc(slice(content)) : `(${macro.kind})`;
+    return `<span class="prism-${name}-inline">${inner}</span>`;
+  }
+
+  const header = findSpan(macro, "header");
+  const body = findSpan(macro, "body");
+  const label = header ? `(${esc(slice(header))})` : `(${macro.kind})`;
+  let out = `<span class="prism-${name}-header">${label}</span>`;
+  for (const span of macro.spans) {
+    if (span.role !== "syntax") continue;
+    for (const ch of text.slice(span.from, span.to)) {
+      if (ch === "\n") out += "\n";
+    }
+  }
+  if (body) {
+    const inner = renderReadingHtml(slice(body));
+    out += `<span class="prism-${name}-body">${inner}</span>`;
+  }
+  return out;
+}
+
+export function renderReadingHtml(text: string): string {
+  const macros = parseMacros(text);
+  let out = "";
+  let pos = 0;
+  for (const macro of macros) {
+    if (macro.from < pos) continue;
+    out += esc(text.slice(pos, macro.from));
+    out += renderMacro(text, macro);
+    pos = macro.to;
+  }
+  out += esc(text.slice(pos));
+  return out;
+}
+
+interface Segment {
+  start: number;
+  end: number;
+  node: Text | null;
+  br: Element | null;
+}
+
+function collectSegments(block: Element, doc: Document): { text: string; segs: Segment[] } {
+  const segs: Segment[] = [];
+  let text = "";
+  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode(node) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        if (el.tagName === "BR") return NodeFilter.FILTER_ACCEPT;
+        if (el.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_SKIP;
+      }
+      const parent = node.parentElement;
+      if (!parent || parent.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes: Node[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const next = nodes[i + 1];
+      const nextText = next && next.nodeType === Node.TEXT_NODE ? (next as Text).nodeValue ?? "" : "";
+      if (nextText.startsWith("\n")) continue;
+      segs.push({ start: text.length, end: text.length + 1, node: null, br: node as Element });
+      text += "\n";
+    } else {
+      const t = node as Text;
+      const value = t.nodeValue ?? "";
+      if (value.length === 0) continue;
+      segs.push({ start: text.length, end: text.length + value.length, node: t, br: null });
+      text += value;
+    }
+  }
+  return { text, segs };
+}
+
+function boundaryAt(
+  segs: Segment[],
+  offset: number,
+): { node: Node; offset: number } | null {
+  for (const seg of segs) {
+    if (offset < seg.start || offset > seg.end) continue;
+    if (seg.node) return { node: seg.node, offset: offset - seg.start };
+    if (seg.br) {
+      const parent = seg.br.parentNode;
+      if (!parent) return null;
+      const index = Array.prototype.indexOf.call(parent.childNodes, seg.br);
+      return { node: parent, offset: offset >= seg.end ? index + 1 : index };
+    }
+  }
+  return null;
+}
+
+function processBlock(block: Element, doc: Document): void {
+  if (block.closest(SKIP_SELECTOR)) return;
+  const { text, segs } = collectSegments(block, doc);
+  const macros = parseMacros(text);
+  if (macros.length === 0) return;
+
+  const topLevel: Macro[] = [];
+  let covered = -1;
+  for (const macro of macros) {
+    if (macro.from < covered) continue;
+    topLevel.push(macro);
+    covered = macro.to;
+  }
+
+  for (let i = topLevel.length - 1; i >= 0; i--) {
+    const macro = topLevel[i];
+    const start = boundaryAt(segs, macro.from);
+    const end = boundaryAt(segs, macro.to);
+    if (!start || !end) continue;
+    const range = doc.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const holder = doc.createElement("span");
+    holder.innerHTML = renderReadingHtml(text.slice(macro.from, macro.to));
+    const fragment = doc.createDocumentFragment();
+    while (holder.firstChild) fragment.appendChild(holder.firstChild);
+    range.deleteContents();
+    range.insertNode(fragment);
+  }
+}
+
+export function registerReadingView(plugin: Plugin): void {
+  plugin.registerMarkdownPostProcessor((element) => {
+    const doc = element.ownerDocument;
+    const blocks: Element[] = [];
+    if (element.matches(BLOCK_SELECTOR)) blocks.push(element);
+    for (const el of Array.from(element.querySelectorAll(BLOCK_SELECTOR))) blocks.push(el);
+    for (const block of blocks) processBlock(block, doc);
+  });
+}
