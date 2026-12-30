@@ -1,102 +1,96 @@
 # Prism Macros for Obsidian
 
-Render Prism manuscript macros (`\LLM`, `\TODO`, `\WIP`, `\TBD`, `\TOCITE`) in
-Markdown notes in Live Preview and Reading view. Live Preview hides the macro syntax
-while the cursor is outside a macro and reveals the raw source when the cursor enters,
-like `**bold**` / `*italic*`.
+## Overview
 
-## Supported syntax
+![A note in Live Preview with revisions, TODO and WIP markers and a citation rendered in colour.](assets/live-preview.png)
 
-| Macro | Live Preview / Reading view |
+Prism Macros renders the backslash macros of a Prism manuscript (`\LLM`, `\TODO`,
+`\WIP`, `\TBD`, `\TOCITE`) in your Markdown notes, in both Live Preview and Reading
+view. It helps you see revisions, open points and missing citations while drafting.
+The plugin is display-only: it never changes the text of your notes.
+
+## How it works
+
+Type a macro in your note and it is formatted automatically.
+
+| Macro | Shown as |
 |---|---|
-| `\LLM[old]{new}` | `old` struck through in orange, `new` in orange |
-| `\LLM[old][{round 1}]{new}` | later history brackets are hidden; only `old` and `new` show |
+| `\LLM[old]{new}` | `old` struck through, `new`, both in orange |
+| `\LLM[old][{round 1}]{new}` | same; the history brackets are hidden |
 | `\LLM{new}` | `new` in orange |
-| `\TODO[topic]{body}` | block: header `(topic)` red bold, body red; braces hidden while collapsed |
-| `\WIP[idea]{body}` | block: header `(idea)` dark magenta italic, body in body style |
-| `\TODO{text}` | inline red bold text |
-| `\WIP{text}` | inline dark magenta italic text |
-| `\TODO` / `\WIP` | rendered as `(TODO)` / `(WIP)` |
+| `\TODO{text}` | bold red text |
+| `\WIP{text}` | italic dark magenta text |
+| `\TODO[topic]{body}` | block: bold red `(topic)` header, red body |
+| `\WIP[idea]{body}` | block: italic magenta `(idea)` header, normal body |
+| `\TODO` / `\WIP` | `(TODO)` / `(WIP)` |
 | `\TBD` | red `...` |
-| `\TOCITE{arg}` | blue bold `[arg]` |
+| `\TOCITE{key}` | bold blue `[key]` |
 
-Colours: TODO `red`, WIP `rgb(139, 0, 139)`, LLM `rgb(140, 80, 14)`, TOCITE `blue`.
-The grammar handles nested braces, optional `[topic]`/`[before]` brackets, repeated
-`[{round}]` history brackets, and nested macros inside block bodies. `%` is ordinary
-text in Markdown (not a LaTeX comment); macros inside inline code, fenced code and
-`$...$`/`$$...$$` math stay raw. `\\TODO` is an escaped backslash, not a macro.
+### Edit a macro
 
-The plugin is display-only: it never edits note text, and `llm.py` accept/reject
-operations are not implemented.
+In Live Preview, move the cursor into a macro to see and edit its source, just like
+`**bold**`.
+
+![The cursor inside a revision macro, showing its source.](assets/editing.png)
+
+### Reading view
+
+![The same note in Reading view.](assets/reading-view.png)
 
 ## Custom commands
 
-Custom commands are declarative `MacroDef` entries with a command name and formatting
-for the brace content, bracket content and block body:
+![The settings tab listing custom commands.](assets/settings.png)
 
-| Field | Purpose |
-|---|---|
-| `name` | command name without the backslash |
-| `contentFormat` | formatting for `{}` inline content |
-| `bracketFormat` | formatting for `[]` content (header/option) |
-| `blockFormat` | formatting for the block body when a block command is used |
-| `shape` | optional syntax override (`brackets`, `content`, `block`, `rejectBlankLines`) |
+Open **Settings → Prism Macros** to add, edit or delete your own commands. Changes apply
+immediately, without a restart.
 
-Each format accepts `className`, `prefix`, `suffix`, `separator` (between `[]` and `{}`)
-and `fallback` (text when the part is absent or empty). A custom definition defaults to
-optional `[]`, required `{}`, inline unless `blockFormat` is set:
+For each command you set its name (without the backslash) and the formatting of the
+`{}` content, the `[]` content and the block body: CSS class, prefix, suffix, separator
+and fallback text. The plugin ships no CSS for new class names, so style them in a CSS
+snippet:
 
-```ts
-{
-  name: "BOX",
-  contentFormat: { className: "box-inline", prefix: "<", suffix: ">" },
-  bracketFormat: { className: "box-topic", prefix: "(", suffix: ")" },
-  blockFormat: { className: "box-body" },
-}
+```css
+.box-inline { color: teal; font-weight: 700; }
 ```
 
-`TOCITE` is the first entry in `CUSTOM_MACROS` in `src/parser.ts`; add more there and
-run `npm run build`. `\TODO`, `\WIP`, `\LLM` and `\TBD` are built-in definitions using
-the same abstraction.
+## Advanced features
 
-## Install and development
-
-```sh
-cd /home/tvo/apps/obsidian-prism-macros
-npm install
-npm run build
-
-# load the repo directly in the vault (once)
-ln -s /home/tvo/apps/obsidian-prism-macros /home/tvo/DOCWORK/.obsidian/plugins/prism-macros
-```
-
-Restart Obsidian with the debug helper (bash function in
-`~/shelltools/aliases/FrameWorkAutomations/obsidian`) and drive it with `cdp`:
-
-```sh
-source /home/tvo/shelltools/aliases/FrameWorkAutomations/obsidian && ObsidianDebug
-cdp eval "app.plugins.enablePluginAndSave('prism-macros').then(() => !!app.plugins.plugins['prism-macros'])"
-cdp shot /tmp/prism-macros.png
-cdp logs 5
-```
-
-`ObsidianDebug` restarts Obsidian with Chrome DevTools Protocol on port 9222 and exports
-`OBSIDIAN_CDP_PORT`; `cdp` is `~/.local/bin/cdp` (`eval`, `shot`, `logs`, `targets`,
-`raw`). After editing code run `npm run build` and restart Obsidian with `ObsidianDebug`.
-
-## Tests
-
-```sh
-npm test          # node --test test/*.test.ts (Node 22 native TS)
-npm run typecheck
-npm run build
-```
+- Nested braces and nested macros inside block bodies are supported.
+- Macros inside inline code, fenced code and `$...$` / `$$...$$` math stay raw.
+- `\\TODO` is an escaped backslash, not a macro.
+- `%` is ordinary text, not a LaTeX comment.
+- The colours are the CSS variables `--prism-llm`, `--prism-todo`, `--prism-wip` and
+  `--prism-tocite`; override them in a CSS snippet.
 
 ## Limitations
 
-- Reading view renders macros only when the whole macro is in one block; a macro split
-  across rendered Markdown (for example emphasis or a link inside an argument) stays raw.
-- Reading view sees rendered text: Markdown turns `\\TODO` into `\TODO`, so the escaped
-  form can render as a macro there (Live Preview and source mode keep it literal).
-- `%` is treated as ordinary text; Obsidian `%%` comments are left to Obsidian.
-- v0.1 has no settings tab; custom commands are defined in `CUSTOM_MACROS` in source.
+- Reading view renders a macro only if it sits in one block; a macro containing
+  emphasis or a link stays raw.
+- In Reading view, `\\TODO` can render as a macro, because Markdown has already turned it
+  into `\TODO`.
+- The settings tab does not expose the syntax shape of a command (which brackets it
+  takes, inline or block); change `shape` in `CUSTOM_MACROS` in `src/parser.ts`.
+
+## Installation
+
+The plugin is not in the Community Plugins store and has no release yet, so install it
+from source (Node 22):
+
+```sh
+git clone https://github.com/dtinhvo/obsidian-backslash-macros.git
+cd obsidian-backslash-macros
+npm install
+npm run build
+```
+
+Copy `main.js`, `manifest.json` and `styles.css` into
+`<your vault>/.obsidian/plugins/prism-macros/`, then enable **Prism Macros** under
+**Settings → Community plugins**.
+
+## Development
+
+```sh
+npm test          # node --test test/*.test.ts
+npm run typecheck
+npm run build     # npm run dev for watch mode
+```
