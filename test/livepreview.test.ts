@@ -76,4 +76,22 @@ test("nested LLM inside WIP does not duplicate or overlap replaces", () => {
   assert.ok(ns.some((s) => s.type === "replace" && nested.slice(s.from, s.to) === "\\LLM{"));
   const replaceRanges = ns.filter((s) => s.type === "replace").map((s) => `${s.from}:${s.to}`);
   assert.equal(new Set(replaceRanges).size, replaceRanges.length);
+  const reps = ns.filter((s) => s.type === "replace").sort((a, b) => a.from - b.from);
+  for (let i = 1; i < reps.length; i++) assert.ok(reps[i].from >= reps[i - 1].to);
+  assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-llm-after"));
+  assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-wip-body"));
+});
+
+test("multi-line empty-topic blocks split replacements around newlines", () => {
+  const text = "\\TODO[]\n{body}";
+  assert.deepEqual(plan(text), [
+    { from: 0, to: 7, type: "replace", text: "(TODO)", className: "prism-todo-header" },
+    { from: 8, to: 9, type: "replace", text: "" },
+    { from: 9, to: 13, type: "mark", className: "prism-todo-body" },
+    { from: 13, to: 14, type: "replace", text: "" },
+  ]);
+  for (const s of ["\\TODO[]\n{body}", "\\WIP[]\n{body}", "\\TODO\n[]{body}"]) {
+    const replaces = plan(s).filter((x) => x.type === "replace");
+    assert.ok(replaces.every((r) => !s.slice(r.from, r.to).includes("\n")), s);
+  }
 });

@@ -52,22 +52,20 @@ export function planDecorations(
 
   function addReplace(from: number, to: number, replacement: string, className?: string): void {
     if (to <= from) return;
-    if (className !== undefined) {
-      replaces.push({ from, to, type: "replace", text: replacement, className });
-      return;
-    }
     let start = from;
     let first = true;
     while (start < to) {
       const nl = text.indexOf("\n", start);
       const lineEnd = nl === -1 || nl >= to ? to : nl;
       if (lineEnd > start) {
-        replaces.push({
+        const spec: DecorationSpec = {
           from: start,
           to: lineEnd,
           type: "replace",
           text: first ? replacement : "",
-        });
+        };
+        if (first && className !== undefined) spec.className = className;
+        replaces.push(spec);
         first = false;
       }
       if (nl === -1 || nl >= to) break;

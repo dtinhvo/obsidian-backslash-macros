@@ -99,31 +99,53 @@ function addSpan(spans: MacroSpan[], role: MacroRole, from: number, to: number):
   }
 }
 
+function lineContentStart(text: string, lineStart: number, lineEnd: number): number {
+  let j = lineStart;
+  while (j < lineEnd) {
+    while (j < lineEnd && (text[j] === " " || text[j] === "\t")) j++;
+    if (text[j] === ">") {
+      j++;
+      if (text[j] === " ") j++;
+      continue;
+    }
+    if (text[j] === "-" || text[j] === "*" || text[j] === "+") {
+      if (text[j + 1] === " " || text[j + 1] === "\t") {
+        j += 2;
+        continue;
+      }
+    }
+    let d = j;
+    while (d < lineEnd && text[d] >= "0" && text[d] <= "9") d++;
+    if (d > j && (text[d] === "." || text[d] === ")") && (text[d + 1] === " " || text[d + 1] === "\t")) {
+      j = d + 2;
+      continue;
+    }
+    break;
+  }
+  return j;
+}
+
 function fenceEnd(text: string, i: number): number | null {
-  let j = i;
-  while (j < text.length && (text[j] === " " || text[j] === "\t")) j++;
-  const ch = text[j];
+  const firstNl = text.indexOf("\n", i);
+  const firstEnd = firstNl === -1 ? text.length : firstNl;
+  const s = lineContentStart(text, i, firstEnd);
+  const ch = text[s];
   if (ch !== "`" && ch !== "~") return null;
   let n = 0;
-  while (text[j + n] === ch) n++;
+  while (text[s + n] === ch) n++;
   if (n < 3) return null;
 
-  let lineEnd = text.indexOf("\n", j + n);
-  if (lineEnd === -1) return text.length;
-  let k = lineEnd + 1;
+  let k = firstNl === -1 ? text.length : firstNl + 1;
   while (k < text.length) {
-    let p = k;
-    while (p < text.length && (text[p] === " " || text[p] === "\t")) p++;
+    const next = text.indexOf("\n", k);
+    const end = next === -1 ? text.length : next;
+    const p = lineContentStart(text, k, end);
     let m = 0;
     while (text[p + m] === ch) m++;
     let rest = p + m;
-    while (rest < text.length && (text[rest] === " " || text[rest] === "\t" || text[rest] === "\r")) rest++;
-    if (m >= n && (rest === text.length || text[rest] === "\n")) {
-      return rest < text.length ? rest + 1 : rest;
-    }
-    const next = text.indexOf("\n", k);
-    if (next === -1) return text.length;
-    k = next + 1;
+    while (rest < end && (text[rest] === " " || text[rest] === "\t" || text[rest] === "\r")) rest++;
+    if (m >= n && rest === end) return next === -1 ? text.length : next + 1;
+    k = next === -1 ? text.length : next + 1;
   }
   return text.length;
 }
@@ -173,12 +195,11 @@ function parseTodoWip(
   if (text[p] === "[") {
     const topic = readGroup(text, p, "[");
     if (!topic) return null;
-    let q = skipWhitespace(text, topic.end);
+    const q = skipWhitespace(text, topic.end);
     let body: Group | null = null;
     if (text[q] === "{") {
       body = readGroup(text, q, "{");
       if (!body) return null;
-      q = body.end;
     }
     const spans: MacroSpan[] = [];
     addSpan(spans, "syntax", start, topic.innerFrom);
@@ -193,7 +214,7 @@ function parseTodoWip(
     return {
       kind: name as MacroKind,
       from: start,
-      to: q,
+      to: body ? body.end : topic.end,
       block: true,
       spans,
     };
@@ -308,6 +329,12 @@ export function parseMacros(text: string): Macro[] {
       continue;
     }
     if (c === "$") {
+      let escaped = 0;
+      for (let j = i - 1; j >= 0 && text[j] === "\\"; j--) escaped++;
+      if (escaped % 2 === 1) {
+        i++;
+        continue;
+      }
       const end = mathEnd(text, i);
       if (end !== null) {
         i = end;

@@ -21,6 +21,7 @@ const SKIP_SELECTOR = [
   ".prism-tbd",
 ].join(", ");
 
+const TRANSPARENT_SELECTOR = "span.kh-highlighted";
 const BLOCK_SELECTOR = "p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote";
 
 function esc(text: string): string {
@@ -92,55 +93,84 @@ export function renderReadingHtml(text: string): string {
   return out;
 }
 
+type Item =
+  | { kind: "text"; node: Text }
+  | { kind: "br"; el: Element }
+  | { kind: "protected"; el: Element };
+
 interface Segment {
   start: number;
   end: number;
   node: Text | null;
   br: Element | null;
+  protected: boolean;
 }
 
-function collectSegments(block: Element, doc: Document): { text: string; segs: Segment[] } {
+function collectItems(parent: Node, out: Item[]): void {
+  for (const child of Array.from(parent.childNodes)) {
+    if (child.nodeType === 3) {
+      out.push({ kind: "text", node: child as Text });
+    } else if (child.nodeType === 1) {
+      const el = child as Element;
+      if (el.tagName === "BR") {
+        out.push({ kind: "br", el });
+      } else if (el.matches(TRANSPARENT_SELECTOR)) {
+        collectItems(el, out);
+      } else {
+        out.push({ kind: "protected", el });
+      }
+    }
+  }
+}
+
+function collectSegments(block: Element): { text: string; segs: Segment[] } {
+  const items: Item[] = [];
+  collectItems(block, items);
   const segs: Segment[] = [];
   let text = "";
-  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-    acceptNode(node) {
-      if (node.nodeType === Node.ELEMENT_NODE) {
-        const el = node as Element;
-        if (el.tagName === "BR") return NodeFilter.FILTER_ACCEPT;
-        if (el.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_SKIP;
-      }
-      const parent = node.parentElement;
-      if (!parent || parent.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  const nodes: Node[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i];
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      const next = nodes[i + 1];
-      const nextText = next && next.nodeType === Node.TEXT_NODE ? (next as Text).nodeValue ?? "" : "";
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.kind === "text") {
+      const value = item.node.nodeValue ?? "";
+      if (value.length === 0) continue;
+      segs.push({
+        start: text.length,
+        end: text.length + value.length,
+        node: item.node,
+        br: null,
+        protected: false,
+      });
+      text += value;
+    } else if (item.kind === "br") {
+      const next = items[i + 1];
+      const nextText =
+        next && next.kind === "text" ? next.node.nodeValue ?? "" : "";
       if (nextText.startsWith("\n")) continue;
-      segs.push({ start: text.length, end: text.length + 1, node: null, br: node as Element });
+      segs.push({
+        start: text.length,
+        end: text.length + 1,
+        node: null,
+        br: item.el,
+        protected: false,
+      });
       text += "\n";
     } else {
-      const t = node as Text;
-      const value = t.nodeValue ?? "";
-      if (value.length === 0) continue;
-      segs.push({ start: text.length, end: text.length + value.length, node: t, br: null });
-      text += value;
+      segs.push({
+        start: text.length,
+        end: text.length + 1,
+        node: null,
+        br: null,
+        protected: true,
+      });
+      text += "\uFFFC";
     }
   }
   return { text, segs };
 }
 
-function boundaryAt(
-  segs: Segment[],
-  offset: number,
-): { node: Node; offset: number } | null {
+function boundaryAt(segs: Segment[], offset: number): { node: Node; offset: number } | null {
   for (const seg of segs) {
+    if (seg.protected) continue;
     if (offset < seg.start || offset > seg.end) continue;
     if (seg.node) return { node: seg.node, offset: offset - seg.start };
     if (seg.br) {
@@ -153,9 +183,10 @@ function boundaryAt(
   return null;
 }
 
-function processBlock(block: Element, doc: Document): void {
+function processBlock(block: Element): void {
   if (block.closest(SKIP_SELECTOR)) return;
-  const { text, segs } = collectSegments(block, doc);
+  const doc = block.ownerDocument;
+  const { text, segs } = collectSegments(block);
   const macros = parseMacros(text);
   if (macros.length === 0) return;
 
@@ -169,6 +200,9 @@ function processBlock(block: Element, doc: Document): void {
 
   for (let i = topLevel.length - 1; i >= 0; i--) {
     const macro = topLevel[i];
+    if (segs.some((s) => s.protected && s.start < macro.to && s.end > macro.from)) {
+      continue;
+    }
     const start = boundaryAt(segs, macro.from);
     const end = boundaryAt(segs, macro.to);
     if (!start || !end) continue;
@@ -186,10 +220,14 @@ function processBlock(block: Element, doc: Document): void {
 
 export function registerReadingView(plugin: Plugin): void {
   plugin.registerMarkdownPostProcessor((element) => {
-    const doc = element.ownerDocument;
-    const blocks: Element[] = [];
-    if (element.matches(BLOCK_SELECTOR)) blocks.push(element);
-    for (const el of Array.from(element.querySelectorAll(BLOCK_SELECTOR))) blocks.push(el);
-    for (const block of blocks) processBlock(block, doc);
+    const candidates: Element[] = [];
+    if (element.matches(BLOCK_SELECTOR)) candidates.push(element);
+    for (const el of Array.from(element.querySelectorAll(BLOCK_SELECTOR))) {
+      candidates.push(el);
+    }
+    for (const block of candidates) {
+      if (block.querySelector(BLOCK_SELECTOR)) continue;
+      processBlock(block);
+    }
   });
 }

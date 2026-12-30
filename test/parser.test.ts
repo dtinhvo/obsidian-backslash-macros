@@ -13,7 +13,9 @@ function assertTiles(text: string, macros: Macro[]): void {
     for (let i = 1; i < m.spans.length; i++) {
       assert.equal(m.spans[i - 1].to, m.spans[i].from);
     }
-    for (const s of m.spans) assert.equal(text.slice(s.from, s.to), text.slice(s.from, s.to));
+    for (const s of m.spans) {
+      assert.ok(s.from >= m.from && s.to <= m.to && s.from <= s.to);
+    }
   }
 }
 
@@ -150,4 +152,31 @@ test("whitespace between command and bracket, fenced tilde code", () => {
     ["syntax", "}"],
   ]);
   assert.deepEqual(parseMacros("~~~\n\\TODO{x}\n~~~"), []);
+});
+
+test("block without body leaves trailing whitespace outside the macro", () => {
+  const space = "\\TODO[topic] next";
+  const ms = parseMacros(space);
+  assert.equal(ms.length, 1);
+  assert.equal(ms[0].to, "\\TODO[topic]".length);
+  assert.equal(space.slice(ms[0].to), " next");
+  assertTiles(space, ms);
+
+  const newline = "\\TODO[topic]\nnext";
+  const m2 = parseMacros(newline)[0];
+  assert.equal(m2.to, "\\TODO[topic]".length);
+  assert.equal(newline.slice(m2.to), "\nnext");
+  assertTiles(newline, parseMacros(newline));
+});
+
+test("fenced code inside blockquotes and lists is skipped", () => {
+  assert.deepEqual(parseMacros("> ```\n> \\TODO{x}\n> ```"), []);
+  assert.deepEqual(parseMacros("- ```\n  \\TODO{x}\n  ```"), []);
+});
+
+test("escaped dollar is not a math opener", () => {
+  const text = "costs \\$5 and \\TODO{x} where $y=1$";
+  const ms = parseMacros(text);
+  assert.equal(ms.length, 1);
+  assert.equal(ms[0].kind, "TODO");
 });
