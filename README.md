@@ -2,80 +2,90 @@
 
 ## Overview
 
-![A note in Live Preview with revisions, TODO and WIP markers and a citation rendered in colour.](assets/live-preview.png)
+![A note in Live Preview with coloured revisions, TODO and WIP markers and a citation.](assets/live-preview.png)
 
-Backslash Macros renders the backslash macros of a Prism manuscript (`\LLM`, `\TODO`,
-`\WIP`, `\TBD`, `\TOCITE`) in your Markdown notes, in both Live Preview and Reading
-view. It helps you see revisions, open points and missing citations while drafting.
-The plugin is display-only: it never changes the text of your notes.
+Backslash Macros styles commands such as `\TODO{...}` or `\LLM[old]{new}` in your notes, in
+both Live Preview and Reading view. It helps you see revisions, open points and missing
+citations while drafting.
+
+The syntax is inspired by LaTeX commands but follows no standard: a command means only
+what you set it to look like. The plugin never changes the text of your notes.
 
 ## How it works
 
-Type a macro in your note and it is formatted automatically.
+### What you type
 
-| Macro | Shown as |
-|---|---|
-| `\LLM[old]{new}` | `old` struck through, `new`, both in orange |
-| `\LLM[old][{round 1}]{new}` | same; the history brackets are hidden |
-| `\LLM{new}` | `new` in orange |
-| `\TODO{text}` | bold red text |
-| `\WIP{text}` | italic dark magenta text |
-| `\TODO[topic]{body}` | block: bold red `(topic)` header, red body |
-| `\WIP[idea]{body}` | block: italic magenta `(idea)` header, normal body |
-| `\TODO` / `\WIP` | `(TODO)` / `(WIP)` |
-| `\TBD` | red `...` |
-| `\TOCITE{key}` | bold blue `[key]` |
+In Source mode you see the plain text:
 
-### Edit a macro
+![The note in Source mode, showing the commands as typed.](assets/source-mode.png)
 
-In Live Preview, move the cursor into a macro to see and edit its source, just like
-`**bold**`.
+### Braces only, or brackets and braces
 
-![The cursor inside a revision macro, showing its source.](assets/editing.png)
+`\NAME{text}` styles one piece of text. `\NAME[note]{text}` has two parts, `[ ]` and
+`{ }`, and each has its own style.
 
-### Reading view
+![Commands with braces only compared with commands with brackets and braces.](assets/forms.png)
+
+### Live Preview and Reading view
+
+Move the cursor into a command to see and edit its source, just like `**bold**`.
+
+![The cursor inside a revision command, showing its source.](assets/editing.png)
 
 ![The same note in Reading view.](assets/reading-view.png)
 
-## Custom commands
+## Commands included
 
-![The settings tab listing custom commands.](assets/settings.png)
+| You type | You see |
+|---|---|
+| `\TODO{text}` | bold red text |
+| `\TODO[title]{text}` | bold red `(title)`, then red text |
+| `\WIP{text}` | italic magenta text |
+| `\WIP[title]{text}` | italic magenta `(title)`, then normal text |
+| `\LLM{new}` | `new` in orange |
+| `\LLM[old]{new}` | `old` struck through, then `new`, both in orange |
+| `\LLM[old][{round 1}]{new}` | the same; the extra brackets are hidden |
+| `\TBD` | red `...` |
+| `\TOCITE{key}` | bold blue `[key]` |
 
-Open **Settings → Backslash Macros** to add, edit or delete your own commands. Changes apply
-immediately, without a restart.
+## Change commands or add your own
 
-For each command you set its name (without the backslash) and the formatting of the
-`{}` content, the `[]` content and the block body: CSS class, prefix, suffix, separator
-and fallback text. The plugin ships no CSS for new class names, so style them in a CSS
-snippet:
+Open **Settings → Backslash Macros**. Every command can be edited; changes apply at once.
 
-```css
-.box-inline { color: teal; font-weight: 700; }
-```
+![The settings tab listing all commands.](assets/settings.png)
 
-## Advanced features
+- **Edit** changes how a command looks.
+- **Reset** restores an included command.
+- **Delete** removes `\TOCITE` or a command you added.
+- **Add command** creates a new one. You only need to give it a name.
 
-- Nested braces and nested macros inside block bodies are supported.
-- Macros inside inline code, fenced code and `$...$` / `$$...$$` math stay raw.
-- `\\TODO` is an escaped backslash, not a macro.
-- `%` is ordinary text, not a LaTeX comment.
-- The colours are the CSS variables `--prism-llm`, `--prism-todo`, `--prism-wip` and
-  `--prism-tocite`; override them in a CSS snippet.
+![The dialog for editing a command, with a colour picker, switches and drop-down lists.](assets/edit-command.png)
 
-## Limitations
+| Setting | Choices |
+|---|---|
+| How you type it | `\NAME`, `\NAME{text}`, `\NAME[note]{text}`, `\NAME[old]{new}`, `\NAME[title]{block of text}` |
+| Color | colour picker, or the normal text colour |
+| Bold, Italic | on or off |
+| Line | none, strikethrough, underline |
+| Surround with | nothing, `( )`, `[ ]`, `< >`, `{ }` |
+| Between [ ] and { } | nothing, space, arrow, colon |
+| Text shown when empty | any word |
 
-- Reading view renders a macro only if it sits in one block; a macro containing
-  emphasis or a link stays raw.
-- In Reading view, `\\TODO` can render as a macro, because Markdown has already turned it
+## Good to know
+
+- Commands inside code and math (`$...$`) are left as they are.
+- `\\TODO` (two backslashes) is not treated as a command.
+- Commands can be nested inside a block of text.
+- Reading view leaves a command unstyled if it contains other formatting, such as
+  emphasis or a link.
+- In Reading view, `\\TODO` can still be styled, because Obsidian has already turned it
   into `\TODO`.
-- The settings tab does not expose the syntax shape of a command (which brackets it
-  takes, inline or block); change `shape` in `CUSTOM_MACROS` in `src/parser.ts`.
+- Colours do not yet apply in pop-out windows.
 
 ## Installation
 
-The plugin is not in the Community Plugins store. Install it with
-[BRAT](https://github.com/TfTHacker/obsidian42-brat): choose **Add beta plugin**, enter
-`dtinhvo/obsidian-backslash-macros`, then enable **Backslash Macros**.
+Install with [BRAT](https://github.com/TfTHacker/obsidian42-brat): choose **Add beta
+plugin**, enter `dtinhvo/obsidian-backslash-macros`, then enable **Backslash Macros**.
 
 To build from source instead (Node 22):
 
@@ -86,9 +96,9 @@ npm install
 npm run build
 ```
 
-Copy `main.js`, `manifest.json` and `styles.css` into
-`<your vault>/.obsidian/plugins/backslash-macros/`, then enable **Backslash Macros**
-under **Settings → Community plugins**.
+Copy `main.js` and `manifest.json` into
+`<your vault>/.obsidian/plugins/backslash-macros/`, then enable **Backslash Macros** under
+**Settings → Community plugins**.
 
 ## Development
 

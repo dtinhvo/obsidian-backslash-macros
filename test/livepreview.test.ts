@@ -9,21 +9,21 @@ const plan = (text: string, selections: Selection[] = [], live = true) =>
 test("collapsed inline and block forms", () => {
   assert.deepEqual(plan("\\LLM[old]{new}"), [
     { from: 0, to: 5, type: "replace", text: "" },
-    { from: 5, to: 8, type: "mark", className: "prism-llm-before" },
+    { from: 5, to: 8, type: "mark", className: "backslash-LLM-header" },
     { from: 8, to: 10, type: "replace", text: " " },
-    { from: 10, to: 13, type: "mark", className: "prism-llm-after" },
+    { from: 10, to: 13, type: "mark", className: "backslash-LLM-inline" },
     { from: 13, to: 14, type: "replace", text: "" },
   ]);
   assert.deepEqual(plan("\\TODO{todo}"), [
     { from: 0, to: 6, type: "replace", text: "" },
-    { from: 6, to: 10, type: "mark", className: "prism-todo-inline" },
+    { from: 6, to: 10, type: "mark", className: "backslash-TODO-inline" },
     { from: 10, to: 11, type: "replace", text: "" },
   ]);
   assert.deepEqual(plan("\\TODO[topic]{body}"), [
     { from: 0, to: 6, type: "replace", text: "(" },
-    { from: 6, to: 11, type: "mark", className: "prism-todo-header" },
+    { from: 6, to: 11, type: "mark", className: "backslash-TODO-header" },
     { from: 11, to: 13, type: "replace", text: ")" },
-    { from: 13, to: 17, type: "mark", className: "prism-todo-body" },
+    { from: 13, to: 17, type: "mark", className: "backslash-TODO-body" },
     { from: 17, to: 18, type: "replace", text: "" },
   ]);
   assert.deepEqual(plan("\\TODO[]{body}")[0], {
@@ -31,21 +31,21 @@ test("collapsed inline and block forms", () => {
     to: 8,
     type: "replace",
     text: "(TODO)",
-    className: "prism-todo-header",
+    className: "backslash-TODO-header",
   });
-  assert.deepEqual(plan("\\TBD")[0], { from: 0, to: 4, type: "replace", text: "...", className: "prism-tbd" });
+  assert.deepEqual(plan("\\TBD")[0], { from: 0, to: 4, type: "replace", text: "...", className: "backslash-TBD-inline" });
   assert.deepEqual(plan("\\TODO").map((s) => s.text ?? s.className), ["(TODO)"]);
-  assert.deepEqual(plan("\\WIP{text}").find((s) => s.type === "mark")?.className, "prism-wip-inline");
+  assert.deepEqual(plan("\\WIP{text}").find((s) => s.type === "mark")?.className, "backslash-WIP-inline");
   assert.deepEqual(plan("\\TOCITE{arg}"), [
     { from: 0, to: 8, type: "replace", text: "[" },
-    { from: 8, to: 11, type: "mark", className: "prism-tocite" },
+    { from: 8, to: 11, type: "mark", className: "backslash-TOCITE-inline" },
     { from: 11, to: 12, type: "replace", text: "]" },
   ]);
 });
 
 test("cursor reveal, source mode and selection handling", () => {
   assert.deepEqual(plan("\\TODO{todo}", [{ from: 3, to: 3 }]), [
-    { from: 6, to: 10, type: "mark", className: "prism-todo-inline" },
+    { from: 6, to: 10, type: "mark", className: "backslash-TODO-inline" },
   ]);
   assert.deepEqual(plan("\\TODO{todo}", [], false), []);
   assert.equal(
@@ -79,8 +79,8 @@ test("nested LLM inside WIP does not duplicate or overlap replaces", () => {
   assert.equal(new Set(replaceRanges).size, replaceRanges.length);
   const reps = ns.filter((s) => s.type === "replace").sort((a, b) => a.from - b.from);
   for (let i = 1; i < reps.length; i++) assert.ok(reps[i].from >= reps[i - 1].to);
-  assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-llm-after"));
-  assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-wip-body"));
+  assert.ok(ns.some((s) => s.type === "mark" && s.className === "backslash-LLM-inline"));
+  assert.ok(ns.some((s) => s.type === "mark" && s.className === "backslash-WIP-body"));
 });
 
 test("custom command uses its content, bracket and block formats", () => {
@@ -108,9 +108,9 @@ test("custom command uses its content, bracket and block formats", () => {
 test("multi-line empty-topic blocks split replacements around newlines", () => {
   const text = "\\TODO[]\n{body}";
   assert.deepEqual(plan(text), [
-    { from: 0, to: 7, type: "replace", text: "(TODO)", className: "prism-todo-header" },
+    { from: 0, to: 7, type: "replace", text: "(TODO)", className: "backslash-TODO-header" },
     { from: 8, to: 9, type: "replace", text: "" },
-    { from: 9, to: 13, type: "mark", className: "prism-todo-body" },
+    { from: 9, to: 13, type: "mark", className: "backslash-TODO-body" },
     { from: 13, to: 14, type: "replace", text: "" },
   ]);
   for (const s of ["\\TODO[]\n{body}", "\\WIP[]\n{body}", "\\TODO\n[]{body}"]) {

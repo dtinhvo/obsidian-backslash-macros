@@ -76,7 +76,7 @@ function buildDecorations(view: EditorView): DecorationSet {
   return builder.finish();
 }
 
-class PrismDecorationsPlugin {
+class BackslashDecorationsPlugin {
   decorations: DecorationSet;
 
   constructor(view: EditorView) {
@@ -100,10 +100,10 @@ class PrismDecorationsPlugin {
   }
 }
 
-export function prismDecorationsExtension(): Extension {
+export function backslashDecorationsExtension(): Extension {
   return [
     defsField,
-    ViewPlugin.fromClass(PrismDecorationsPlugin, {
+    ViewPlugin.fromClass(BackslashDecorationsPlugin, {
       decorations: (v) => v.decorations,
     }),
   ];

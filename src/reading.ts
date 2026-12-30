@@ -16,17 +16,7 @@ const BASE_SKIP_SELECTOR = [
   "style",
   "mjx-container",
   ".math",
-  ".prism-macros-skip",
-  ".prism-llm-before",
-  ".prism-llm-after",
-  ".prism-todo-inline",
-  ".prism-todo-header",
-  ".prism-todo-body",
-  ".prism-wip-inline",
-  ".prism-wip-header",
-  ".prism-wip-body",
-  ".prism-tocite",
-  ".prism-tbd",
+  ".backslash-macros-skip",
 ];
 
 const TRANSPARENT_SELECTOR = "span.kh-highlighted";

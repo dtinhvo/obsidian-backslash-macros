@@ -5,8 +5,9 @@ import {
   CUSTOM_MACROS,
   MACRO_DEFS,
   cleanMacroDef,
+  macroCss,
   parseMacros,
-  readCustomMacros,
+  readCommands,
   validateCustomMacro,
   type Macro,
   type MacroDef,
@@ -223,17 +224,17 @@ test("escaped dollar is not a math opener", () => {
   assert.equal(ms[0].kind, "TODO");
 });
 
-test("cleanMacroDef trims names and drops empty formats while keeping shape", () => {
+test("cleanMacroDef trims names, names the classes and drops unsafe values", () => {
   const cleaned = cleanMacroDef({
     name: " BOX ",
-    contentFormat: { className: " box ", prefix: "<", suffix: "", fallback: "?" },
-    bracketFormat: { separator: "" },
+    contentFormat: { color: "red; } body {", bold: true, prefix: "<", suffix: "" },
     blockFormat: {},
     shape: { brackets: "none" },
   });
   assert.deepEqual(cleaned, {
     name: "BOX",
-    contentFormat: { className: "box", prefix: "<", fallback: "?" },
+    contentFormat: { className: "backslash-BOX-inline", bold: true, prefix: "<" },
+    blockFormat: { className: "backslash-BOX-body" },
     shape: { brackets: "none" },
   });
 });
@@ -249,19 +250,13 @@ test("validateCustomMacro rejects empty, invalid, built-in and duplicate names",
   assert.equal(validateCustomMacro({ name: "BOX" }, [{ name: "BOX" }]), "\\BOX is already defined.");
 });
 
-test("readCustomMacros reads persisted commands and defaults to CUSTOM_MACROS", () => {
-  const defaults = readCustomMacros(null);
-  assert.deepEqual(defaults, CUSTOM_MACROS);
-  assert.notEqual(defaults[0], CUSTOM_MACROS[0]);
-  assert.deepEqual(readCustomMacros({ customMacros: [] }), []);
-  assert.deepEqual(
-    readCustomMacros({
-      customMacros: [
-        { name: " BOX ", contentFormat: { className: "box" } },
-        { name: "" },
-        42,
-      ],
-    }),
-    [{ name: "BOX", contentFormat: { className: "box" } }],
-  );
+test("readCommands keeps built-ins and migrates 0.1.0 settings", () => {
+  const names = (data: unknown) => readCommands(data).map((d) => d.name);
+  assert.deepEqual(names(null), MACRO_DEFS.map((d) => d.name));
+  assert.deepEqual(names({ commands: [] }), BUILTIN_MACROS.map((d) => d.name));
+  const old = readCommands({ customMacros: [{ name: "TOCITE", contentFormat: { className: "x", prefix: "{" } }] });
+  const tocite = old.find((d) => d.name === "TOCITE")!.contentFormat!;
+  assert.equal(tocite.color, CUSTOM_MACROS[0].contentFormat!.color);
+  assert.equal(tocite.prefix, "{");
+  assert.match(macroCss(old), /\.backslash-TOCITE-inline \{ color: #0000ff; font-weight: 700; \}/);
 });

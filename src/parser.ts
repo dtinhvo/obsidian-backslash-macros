@@ -16,7 +16,12 @@ export interface Macro {
 }
 
 export interface MacroFormat {
+  /** Set by cleanMacroDef from the command name; never typed by the user. */
   className?: string;
+  color?: string;
+  bold?: boolean;
+  italic?: boolean;
+  line?: "strike" | "underline";
   prefix?: string;
   suffix?: string;
   separator?: string;
@@ -48,27 +53,27 @@ export const BUILTIN_MACROS: MacroDef[] = [
   {
     name: "TODO",
     shape: { brackets: "optional", content: "optional", block: true },
-    contentFormat: { className: "prism-todo-inline", fallback: "(TODO)" },
-    bracketFormat: { className: "prism-todo-header", prefix: "(", suffix: ")", fallback: "TODO" },
-    blockFormat: { className: "prism-todo-body" },
+    contentFormat: { className: "backslash-TODO-inline", color: "#ff0000", bold: true, fallback: "(TODO)" },
+    bracketFormat: { className: "backslash-TODO-header", color: "#ff0000", bold: true, prefix: "(", suffix: ")", fallback: "TODO" },
+    blockFormat: { className: "backslash-TODO-body", color: "#ff0000" },
   },
   {
     name: "WIP",
     shape: { brackets: "optional", content: "optional", block: true },
-    contentFormat: { className: "prism-wip-inline", fallback: "(WIP)" },
-    bracketFormat: { className: "prism-wip-header", prefix: "(", suffix: ")", fallback: "WIP" },
-    blockFormat: { className: "prism-wip-body" },
+    contentFormat: { className: "backslash-WIP-inline", color: "#8b008b", italic: true, fallback: "(WIP)" },
+    bracketFormat: { className: "backslash-WIP-header", color: "#8b008b", italic: true, prefix: "(", suffix: ")", fallback: "WIP" },
+    blockFormat: { className: "backslash-WIP-body" },
   },
   {
     name: "LLM",
     shape: { brackets: "history", content: "required", rejectBlankLines: true },
-    contentFormat: { className: "prism-llm-after" },
-    bracketFormat: { className: "prism-llm-before", separator: " " },
+    contentFormat: { className: "backslash-LLM-inline", color: "#8c500e" },
+    bracketFormat: { className: "backslash-LLM-header", color: "#8c500e", line: "strike", separator: " " },
   },
   {
     name: "TBD",
     shape: { brackets: "none", content: "none" },
-    contentFormat: { className: "prism-tbd", fallback: "..." },
+    contentFormat: { className: "backslash-TBD-inline", color: "#ff0000", fallback: "..." },
   },
 ];
 
@@ -76,28 +81,34 @@ export const CUSTOM_MACROS: MacroDef[] = [
   {
     name: "TOCITE",
     shape: { brackets: "none", content: "required" },
-    contentFormat: { className: "prism-tocite", prefix: "[", suffix: "]" },
+    contentFormat: { className: "backslash-TOCITE-inline", color: "#0000ff", bold: true, prefix: "[", suffix: "]" },
   },
 ];
 
 export const MACRO_DEFS: MacroDef[] = [...BUILTIN_MACROS, ...CUSTOM_MACROS];
 
-export interface PrismMacrosData {
+export interface BackslashMacrosData {
+  commands?: MacroDef[];
+  /** Saved by 0.1.0: the non-built-in commands only. */
   customMacros?: MacroDef[];
 }
 
-function cleanFormat(value: unknown): MacroFormat | undefined {
+const NAME = /^[A-Za-z][A-Za-z0-9]*$/;
+
+function cleanFormat(value: unknown, className: string): MacroFormat | undefined {
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
-  const out: MacroFormat = {};
-  if (typeof raw.className === "string" && raw.className.trim()) {
-    out.className = raw.className.trim();
-  }
+  const out: MacroFormat = { className };
+  // Colors go into a stylesheet, so only a plain hex value is let through.
+  if (typeof raw.color === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.color)) out.color = raw.color;
+  if (typeof raw.bold === "boolean") out.bold = raw.bold;
+  if (typeof raw.italic === "boolean") out.italic = raw.italic;
+  if (raw.line === "strike" || raw.line === "underline") out.line = raw.line;
   for (const key of ["prefix", "suffix", "separator", "fallback"] as const) {
     const text = raw[key];
     if (typeof text === "string" && text !== "") out[key] = text;
   }
-  return Object.keys(out).length > 0 ? out : undefined;
+  return out;
 }
 
 function cleanShape(value: unknown): MacroShape | undefined {
@@ -117,11 +128,11 @@ function cleanShape(value: unknown): MacroShape | undefined {
 
 export function cleanMacroDef(def: MacroDef): MacroDef {
   const out: MacroDef = { name: def.name.trim() };
-  const contentFormat = cleanFormat(def.contentFormat);
+  const contentFormat = cleanFormat(def.contentFormat, `backslash-${out.name}-inline`);
   if (contentFormat) out.contentFormat = contentFormat;
-  const bracketFormat = cleanFormat(def.bracketFormat);
+  const bracketFormat = cleanFormat(def.bracketFormat, `backslash-${out.name}-header`);
   if (bracketFormat) out.bracketFormat = bracketFormat;
-  const blockFormat = cleanFormat(def.blockFormat);
+  const blockFormat = cleanFormat(def.blockFormat, `backslash-${out.name}-body`);
   if (blockFormat) out.blockFormat = blockFormat;
   const shape = cleanShape(def.shape);
   if (shape) out.shape = shape;
@@ -131,7 +142,7 @@ export function cleanMacroDef(def: MacroDef): MacroDef {
 export function validateCustomMacro(def: MacroDef, others: MacroDef[] = []): string | null {
   const name = def.name.trim();
   if (!name) return "Enter a command name.";
-  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name)) {
+  if (!NAME.test(name)) {
     return "Command names use letters and digits and start with a letter.";
   }
   if (BUILTIN_MACROS.some((d) => d.name === name)) return `\\${name} is a built-in command.`;
@@ -139,20 +150,41 @@ export function validateCustomMacro(def: MacroDef, others: MacroDef[] = []): str
   return null;
 }
 
-export function readCustomMacros(data: unknown): MacroDef[] {
-  const stored =
-    data && typeof data === "object" && Array.isArray((data as PrismMacrosData).customMacros)
-      ? (data as PrismMacrosData).customMacros
-      : undefined;
-  if (!stored) return CUSTOM_MACROS.map((def) => cleanMacroDef(def));
-  const out: MacroDef[] = [];
+/** The full command list: built-ins (with saved edits) first, then the rest. */
+export function readCommands(data: unknown): MacroDef[] {
+  const raw = (data && typeof data === "object" ? data : {}) as BackslashMacrosData;
+  const legacy = !Array.isArray(raw.commands);
+  let stored: unknown[] = CUSTOM_MACROS;
+  if (Array.isArray(raw.commands)) stored = raw.commands;
+  else if (Array.isArray(raw.customMacros)) stored = raw.customMacros;
+
+  const byName = new Map(BUILTIN_MACROS.map((def) => [def.name, cleanMacroDef(def)]));
   for (const item of stored) {
     if (!item || typeof item !== "object") continue;
-    const raw = item as Partial<MacroDef>;
-    if (typeof raw.name !== "string" || !raw.name.trim()) continue;
-    out.push(cleanMacroDef(item));
+    let def = item as MacroDef;
+    if (typeof def.name !== "string" || !NAME.test(def.name.trim())) continue;
+    // 0.1.0 styled TOCITE through a CSS class, so it has no saved color or weight.
+    const preset = legacy ? CUSTOM_MACROS.find((d) => d.name === def.name) : undefined;
+    if (preset) def = { ...def, contentFormat: { ...preset.contentFormat, ...def.contentFormat } };
+    byName.set(def.name.trim(), cleanMacroDef(def));
   }
-  return out;
+  return [...byName.values()];
+}
+
+export function macroCss(defs: MacroDef[]): string {
+  const rules: string[] = [];
+  for (const def of defs) {
+    for (const format of [def.contentFormat, def.bracketFormat, def.blockFormat]) {
+      if (!format?.className) continue;
+      const css: string[] = [];
+      if (format.color) css.push(`color: ${format.color}`);
+      if (format.bold) css.push("font-weight: 700");
+      if (format.italic) css.push("font-style: italic");
+      if (format.line) css.push(`text-decoration: ${format.line === "strike" ? "line-through" : "underline"}`);
+      if (css.length) rules.push(`.${format.className} { ${css.join("; ")}; }`);
+    }
+  }
+  return rules.join("\n");
 }
 
 export function formatForRole(def: MacroDef | undefined, role: MacroRole): MacroFormat | undefined {

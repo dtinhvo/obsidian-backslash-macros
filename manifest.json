@@ -1,9 +1,9 @@
 {
   "id": "backslash-macros",
   "name": "Backslash Macros",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.5.0",
-  "description": "Render Prism manuscript macros (LLM, WIP, TODO, TBD, TOCITE) in Live Preview and Reading view.",
+  "description": "Style backslash commands such as \\TODO{...} and \\NAME[...]{...} in Live Preview and Reading view.",
   "author": "Tinh Vo",
   "isDesktopOnly": false
 }
