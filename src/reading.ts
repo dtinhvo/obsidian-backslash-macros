@@ -257,9 +257,12 @@ function processBlock(block: Element, defs: MacroDef[], selector: string): void 
   }
 }
 
-export function registerReadingView(plugin: Plugin, defs: MacroDef[] = MACRO_DEFS): void {
-  const selector = skipSelector(defs);
+export type MacroDefsSource = MacroDef[] | (() => MacroDef[]);
+
+export function registerReadingView(plugin: Plugin, source: MacroDefsSource = MACRO_DEFS): void {
   plugin.registerMarkdownPostProcessor((element) => {
+    const defs = typeof source === "function" ? source() : source;
+    const selector = skipSelector(defs);
     const candidates: Element[] = [];
     if (element.matches(BLOCK_SELECTOR)) candidates.push(element);
     for (const el of Array.from(element.querySelectorAll(BLOCK_SELECTOR))) {

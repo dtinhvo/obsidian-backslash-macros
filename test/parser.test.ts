@@ -4,7 +4,10 @@ import {
   BUILTIN_MACROS,
   CUSTOM_MACROS,
   MACRO_DEFS,
+  cleanMacroDef,
   parseMacros,
+  readCustomMacros,
+  validateCustomMacro,
   type Macro,
   type MacroDef,
 } from "../src/parser.ts";
@@ -218,4 +221,47 @@ test("escaped dollar is not a math opener", () => {
   const ms = parseMacros(text);
   assert.equal(ms.length, 1);
   assert.equal(ms[0].kind, "TODO");
+});
+
+test("cleanMacroDef trims names and drops empty formats while keeping shape", () => {
+  const cleaned = cleanMacroDef({
+    name: " BOX ",
+    contentFormat: { className: " box ", prefix: "<", suffix: "", fallback: "?" },
+    bracketFormat: { separator: "" },
+    blockFormat: {},
+    shape: { brackets: "none" },
+  });
+  assert.deepEqual(cleaned, {
+    name: "BOX",
+    contentFormat: { className: "box", prefix: "<", fallback: "?" },
+    shape: { brackets: "none" },
+  });
+});
+
+test("validateCustomMacro rejects empty, invalid, built-in and duplicate names", () => {
+  assert.equal(validateCustomMacro({ name: "BOX" }, []), null);
+  assert.equal(validateCustomMacro({ name: "" }, []), "Enter a command name.");
+  assert.equal(
+    validateCustomMacro({ name: "1BOX" }, []),
+    "Command names use letters and digits and start with a letter.",
+  );
+  assert.equal(validateCustomMacro({ name: "TODO" }, []), "\\TODO is a built-in command.");
+  assert.equal(validateCustomMacro({ name: "BOX" }, [{ name: "BOX" }]), "\\BOX is already defined.");
+});
+
+test("readCustomMacros reads persisted commands and defaults to CUSTOM_MACROS", () => {
+  const defaults = readCustomMacros(null);
+  assert.deepEqual(defaults, CUSTOM_MACROS);
+  assert.notEqual(defaults[0], CUSTOM_MACROS[0]);
+  assert.deepEqual(readCustomMacros({ customMacros: [] }), []);
+  assert.deepEqual(
+    readCustomMacros({
+      customMacros: [
+        { name: " BOX ", contentFormat: { className: "box" } },
+        { name: "" },
+        42,
+      ],
+    }),
+    [{ name: "BOX", contentFormat: { className: "box" } }],
+  );
 });

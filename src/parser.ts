@@ -82,6 +82,79 @@ export const CUSTOM_MACROS: MacroDef[] = [
 
 export const MACRO_DEFS: MacroDef[] = [...BUILTIN_MACROS, ...CUSTOM_MACROS];
 
+export interface PrismMacrosData {
+  customMacros?: MacroDef[];
+}
+
+function cleanFormat(value: unknown): MacroFormat | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const out: MacroFormat = {};
+  if (typeof raw.className === "string" && raw.className.trim()) {
+    out.className = raw.className.trim();
+  }
+  for (const key of ["prefix", "suffix", "separator", "fallback"] as const) {
+    const text = raw[key];
+    if (typeof text === "string" && text !== "") out[key] = text;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function cleanShape(value: unknown): MacroShape | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const raw = value as Record<string, unknown>;
+  const shape: MacroShape = {};
+  if (raw.brackets === "none" || raw.brackets === "optional" || raw.brackets === "history") {
+    shape.brackets = raw.brackets;
+  }
+  if (raw.content === "none" || raw.content === "optional" || raw.content === "required") {
+    shape.content = raw.content;
+  }
+  if (typeof raw.block === "boolean") shape.block = raw.block;
+  if (typeof raw.rejectBlankLines === "boolean") shape.rejectBlankLines = raw.rejectBlankLines;
+  return Object.keys(shape).length > 0 ? shape : undefined;
+}
+
+export function cleanMacroDef(def: MacroDef): MacroDef {
+  const out: MacroDef = { name: def.name.trim() };
+  const contentFormat = cleanFormat(def.contentFormat);
+  if (contentFormat) out.contentFormat = contentFormat;
+  const bracketFormat = cleanFormat(def.bracketFormat);
+  if (bracketFormat) out.bracketFormat = bracketFormat;
+  const blockFormat = cleanFormat(def.blockFormat);
+  if (blockFormat) out.blockFormat = blockFormat;
+  const shape = cleanShape(def.shape);
+  if (shape) out.shape = shape;
+  return out;
+}
+
+export function validateCustomMacro(def: MacroDef, others: MacroDef[] = []): string | null {
+  const name = def.name.trim();
+  if (!name) return "Enter a command name.";
+  if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name)) {
+    return "Command names use letters and digits and start with a letter.";
+  }
+  if (BUILTIN_MACROS.some((d) => d.name === name)) return `\\${name} is a built-in command.`;
+  if (others.some((d) => d.name.trim() === name)) return `\\${name} is already defined.`;
+  return null;
+}
+
+export function readCustomMacros(data: unknown): MacroDef[] {
+  const stored =
+    data && typeof data === "object" && Array.isArray((data as PrismMacrosData).customMacros)
+      ? (data as PrismMacrosData).customMacros
+      : undefined;
+  if (!stored) return CUSTOM_MACROS.map((def) => cleanMacroDef(def));
+  const out: MacroDef[] = [];
+  for (const item of stored) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Partial<MacroDef>;
+    if (typeof raw.name !== "string" || !raw.name.trim()) continue;
+    out.push(cleanMacroDef(item));
+  }
+  return out;
+}
+
 export function formatForRole(def: MacroDef | undefined, role: MacroRole): MacroFormat | undefined {
   if (!def) return undefined;
   if (role === "header" || role === "before") return def.bracketFormat;

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
+import type { MacroDef } from "../src/parser.ts";
 import { registerReadingView } from "../src/reading.ts";
 
 function processHtml(html: string): HTMLElement {
@@ -49,4 +50,39 @@ test("reading renders ordinary plain-text macros", () => {
   assert.equal(root.querySelector(".prism-todo-inline")?.textContent, "plain");
   assert.equal(root.querySelector(".prism-llm-before")?.textContent, "old");
   assert.equal(root.querySelector(".prism-llm-after")?.textContent, "new");
+});
+
+test("reading uses updated custom definitions on rerender", () => {
+  let defs: MacroDef[] = [];
+  let processor: ((el: HTMLElement, ctx: unknown) => void) | undefined;
+  registerReadingView(
+    {
+      registerMarkdownPostProcessor: (fn: (el: HTMLElement, ctx: unknown) => void) => {
+        processor = fn;
+      },
+    } as never,
+    () => defs,
+  );
+  const render = (html: string): HTMLElement => {
+    const dom = new JSDOM(`<div class="markdown-rendered">${html}</div>`);
+    const root = dom.window.document.querySelector(".markdown-rendered") as HTMLElement;
+    processor!(root, {});
+    return root;
+  };
+
+  defs = [
+    {
+      name: "BOX",
+      contentFormat: { className: "box-inline", prefix: "<", suffix: ">" },
+    },
+  ];
+  assert.equal(render("<p>\\BOX{one}</p>").querySelector(".box-inline")?.textContent, "<one>");
+
+  defs = [
+    {
+      name: "BOX",
+      contentFormat: { className: "box-updated", prefix: "[", suffix: "]" },
+    },
+  ];
+  assert.equal(render("<p>\\BOX{two}</p>").querySelector(".box-updated")?.textContent, "[two]");
 });
