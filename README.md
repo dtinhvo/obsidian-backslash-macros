@@ -34,6 +34,31 @@ Move the cursor into a command to see and edit its source, just like `**bold**`.
 
 ![The same note in Reading view.](assets/reading-view.png)
 
+### Nested commands
+
+A command can sit inside the `[ ]` or `{ }` text of another one, at any depth. In Source
+mode you type:
+
+```text
+We report \TODO{check \WIP{the fit} before submitting} here.
+
+The current \LLM[grows]{increases, see \TOCITE{Smith2024},} with bias.
+
+\TODO[figure 2]
+{
+Redraw it. \WIP{Caption to follow, value \TBD.}
+}
+```
+
+Live Preview and Reading view show it like this:
+
+![The nested example above, rendered in Live Preview and in Reading view.](assets/nested.png)
+
+The innermost command sets the style of its own text. What it does not set comes from the
+commands around it: `\WIP` inside `\TODO` is magenta and italic, and stays bold. A
+strikethrough around a command also runs through it. (This picture is drawn from the
+plugin's output, not captured from Obsidian.)
+
 ## Commands included
 
 | You type | You see |
@@ -75,7 +100,6 @@ Open **Settings → Backslash Macros**. Every command can be edited; changes app
 
 - Commands inside code and math (`$...$`) are left as they are.
 - `\\TODO` (two backslashes) is not treated as a command.
-- Commands can be nested inside a block of text.
 - Reading view leaves a command unstyled if it contains other formatting, such as
   emphasis or a link.
 - In Reading view, `\\TODO` can still be styled, because Obsidian has already turned it
