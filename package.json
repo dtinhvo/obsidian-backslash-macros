@@ -1,7 +1,8 @@
 {
-  "name": "obsidian-prism-macros",
+  "name": "obsidian-backslash-macros",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "node esbuild.config.mjs production",
     "dev": "node esbuild.config.mjs",

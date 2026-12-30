@@ -1,4 +1,4 @@
-# Prism macros sample
+# Backslash macros sample
 
 Inline LLM: \LLM[old text]{new text} and \LLM{added text}.
 

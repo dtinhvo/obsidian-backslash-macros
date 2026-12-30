@@ -1,10 +1,10 @@
-# Prism Macros for Obsidian
+# Backslash Macros for Obsidian
 
 ## Overview
 
 ![A note in Live Preview with revisions, TODO and WIP markers and a citation rendered in colour.](assets/live-preview.png)
 
-Prism Macros renders the backslash macros of a Prism manuscript (`\LLM`, `\TODO`,
+Backslash Macros renders the backslash macros of a Prism manuscript (`\LLM`, `\TODO`,
 `\WIP`, `\TBD`, `\TOCITE`) in your Markdown notes, in both Live Preview and Reading
 view. It helps you see revisions, open points and missing citations while drafting.
 The plugin is display-only: it never changes the text of your notes.
@@ -41,7 +41,7 @@ In Live Preview, move the cursor into a macro to see and edit its source, just l
 
 ![The settings tab listing custom commands.](assets/settings.png)
 
-Open **Settings → Prism Macros** to add, edit or delete your own commands. Changes apply
+Open **Settings → Backslash Macros** to add, edit or delete your own commands. Changes apply
 immediately, without a restart.
 
 For each command you set its name (without the backslash) and the formatting of the
@@ -73,8 +73,11 @@ snippet:
 
 ## Installation
 
-The plugin is not in the Community Plugins store and has no release yet, so install it
-from source (Node 22):
+The plugin is not in the Community Plugins store. Install it with
+[BRAT](https://github.com/TfTHacker/obsidian42-brat): choose **Add beta plugin**, enter
+`dtinhvo/obsidian-backslash-macros`, then enable **Backslash Macros**.
+
+To build from source instead (Node 22):
 
 ```sh
 git clone https://github.com/dtinhvo/obsidian-backslash-macros.git
@@ -84,8 +87,8 @@ npm run build
 ```
 
 Copy `main.js`, `manifest.json` and `styles.css` into
-`<your vault>/.obsidian/plugins/prism-macros/`, then enable **Prism Macros** under
-**Settings → Community plugins**.
+`<your vault>/.obsidian/plugins/backslash-macros/`, then enable **Backslash Macros**
+under **Settings → Community plugins**.
 
 ## Development
 
@@ -94,3 +97,7 @@ npm test          # node --test test/*.test.ts
 npm run typecheck
 npm run build     # npm run dev for watch mode
 ```
+
+## License
+
+[MIT](LICENSE)
