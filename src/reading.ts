@@ -1,7 +1,15 @@
 import type { Plugin } from "obsidian";
-import { parseMacros, type Macro, type MacroSpan } from "./parser.ts";
+import {
+  formatForRole,
+  MACRO_DEFS,
+  parseMacros,
+  type Macro,
+  type MacroDef,
+  type MacroFormat,
+  type MacroSpan,
+} from "./parser.ts";
 
-const SKIP_SELECTOR = [
+const BASE_SKIP_SELECTOR = [
   "code",
   "pre",
   "script",
@@ -19,7 +27,7 @@ const SKIP_SELECTOR = [
   ".prism-wip-body",
   ".prism-tocite",
   ".prism-tbd",
-].join(", ");
+];
 
 const TRANSPARENT_SELECTOR = "span.kh-highlighted";
 const BLOCK_SELECTOR = "p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote";
@@ -32,61 +40,80 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function formattedPart(format: MacroFormat, innerHtml: string): string {
+  const body = `${esc(format.prefix ?? "")}${innerHtml}${esc(format.suffix ?? "")}`;
+  if (!format.className) return body;
+  return `<span class="${esc(format.className)}">${body}</span>`;
+}
+
 function findSpan(macro: Macro, role: MacroSpan["role"]): MacroSpan | undefined {
   return macro.spans.find((s) => s.role === role);
 }
 
-function renderMacro(text: string, macro: Macro): string {
+function renderMacro(text: string, macro: Macro, defs: MacroDef[]): string {
+  const def = defs.find((d) => d.name === macro.kind);
   const slice = (span: MacroSpan | undefined): string =>
     span ? text.slice(span.from, span.to) : "";
+  const bracket = findSpan(macro, "header") ?? findSpan(macro, "before");
+  const content = findSpan(macro, "content") ?? findSpan(macro, "body");
 
-  if (macro.kind === "TBD") return '<span class="prism-tbd">...</span>';
-
-  if (macro.kind === "TOCITE") {
-    const content = findSpan(macro, "content");
-    return `<span class="prism-tocite">[${esc(slice(content))}]</span>`;
+  if (!bracket && !content) {
+    const format = macro.block
+      ? def?.bracketFormat ?? {}
+      : def?.contentFormat ?? {};
+    return formattedPart(format, esc(format.fallback ?? macro.kind));
   }
 
-  if (macro.kind === "LLM") {
-    const before = findSpan(macro, "before");
-    const content = findSpan(macro, "content");
-    const afterHtml = `<span class="prism-llm-after">${esc(slice(content))}</span>`;
-    if (!before) return afterHtml;
-    return `<span class="prism-llm-before">${esc(slice(before))}</span> ${afterHtml}`;
-  }
-
-  const name = macro.kind === "TODO" ? "todo" : "wip";
-  const content = findSpan(macro, "content");
-  if (!macro.block) {
-    const inner = content ? esc(slice(content)) : `(${macro.kind})`;
-    return `<span class="prism-${name}-inline">${inner}</span>`;
-  }
-
-  const header = findSpan(macro, "header");
-  const body = findSpan(macro, "body");
-  const label = header ? `(${esc(slice(header))})` : `(${macro.kind})`;
-  let out = `<span class="prism-${name}-header">${label}</span>`;
-  for (const span of macro.spans) {
-    if (span.role !== "syntax") continue;
-    for (const ch of text.slice(span.from, span.to)) {
-      if (ch === "\n") out += "\n";
+  if (macro.block && !bracket) {
+    const bracketFormat = def?.bracketFormat ?? {};
+    const bodyFormat = formatForRole(def, "body") ?? {};
+    let out = formattedPart(bracketFormat, esc(bracketFormat.fallback ?? macro.kind));
+    for (const span of macro.spans) {
+      if (span.role !== "syntax") continue;
+      for (const ch of text.slice(span.from, span.to)) {
+        if (ch === "\n") out += "\n";
+      }
     }
+    if (content) {
+      out += formattedPart(bodyFormat, renderReadingHtml(slice(content), defs));
+    }
+    return out;
   }
-  if (body) {
-    const inner = renderReadingHtml(slice(body));
-    out += `<span class="prism-${name}-body">${inner}</span>`;
+
+  let out = "";
+  for (const span of macro.spans) {
+    if (span.role === "syntax") {
+      if (!macro.block) continue;
+      for (const ch of text.slice(span.from, span.to)) {
+        if (ch === "\n") out += "\n";
+      }
+      continue;
+    }
+    if (span.role === "header" || span.role === "before") {
+      const format = def?.bracketFormat ?? {};
+      out += formattedPart(format, esc(slice(span)));
+      out += esc(format.separator ?? "");
+      continue;
+    }
+    if (span.role === "body") {
+      const format = formatForRole(def, "body") ?? {};
+      out += formattedPart(format, renderReadingHtml(slice(span), defs));
+      continue;
+    }
+    const format = def?.contentFormat ?? {};
+    out += formattedPart(format, esc(slice(span)));
   }
   return out;
 }
 
-export function renderReadingHtml(text: string): string {
-  const macros = parseMacros(text);
+export function renderReadingHtml(text: string, defs: MacroDef[] = MACRO_DEFS): string {
+  const macros = parseMacros(text, defs);
   let out = "";
   let pos = 0;
   for (const macro of macros) {
     if (macro.from < pos) continue;
     out += esc(text.slice(pos, macro.from));
-    out += renderMacro(text, macro);
+    out += renderMacro(text, macro, defs);
     pos = macro.to;
   }
   out += esc(text.slice(pos));
@@ -183,11 +210,23 @@ function boundaryAt(segs: Segment[], offset: number): { node: Node; offset: numb
   return null;
 }
 
-function processBlock(block: Element): void {
-  if (block.closest(SKIP_SELECTOR)) return;
+function skipSelector(defs: MacroDef[]): string {
+  const classes = new Set(BASE_SKIP_SELECTOR);
+  for (const def of defs) {
+    for (const format of [def.contentFormat, def.bracketFormat, def.blockFormat]) {
+      for (const name of (format?.className ?? "").split(/\s+/)) {
+        if (name) classes.add("." + name.replace(/[^\w-]/g, "\\$&"));
+      }
+    }
+  }
+  return [...classes].join(", ");
+}
+
+function processBlock(block: Element, defs: MacroDef[], selector: string): void {
+  if (block.closest(selector)) return;
   const doc = block.ownerDocument;
   const { text, segs } = collectSegments(block);
-  const macros = parseMacros(text);
+  const macros = parseMacros(text, defs);
   if (macros.length === 0) return;
 
   const topLevel: Macro[] = [];
@@ -210,7 +249,7 @@ function processBlock(block: Element): void {
     range.setStart(start.node, start.offset);
     range.setEnd(end.node, end.offset);
     const holder = doc.createElement("span");
-    holder.innerHTML = renderReadingHtml(text.slice(macro.from, macro.to));
+    holder.innerHTML = renderReadingHtml(text.slice(macro.from, macro.to), defs);
     const fragment = doc.createDocumentFragment();
     while (holder.firstChild) fragment.appendChild(holder.firstChild);
     range.deleteContents();
@@ -218,7 +257,8 @@ function processBlock(block: Element): void {
   }
 }
 
-export function registerReadingView(plugin: Plugin): void {
+export function registerReadingView(plugin: Plugin, defs: MacroDef[] = MACRO_DEFS): void {
+  const selector = skipSelector(defs);
   plugin.registerMarkdownPostProcessor((element) => {
     const candidates: Element[] = [];
     if (element.matches(BLOCK_SELECTOR)) candidates.push(element);
@@ -227,7 +267,7 @@ export function registerReadingView(plugin: Plugin): void {
     }
     for (const block of candidates) {
       if (block.querySelector(BLOCK_SELECTOR)) continue;
-      processBlock(block);
+      processBlock(block, defs, selector);
     }
   });
 }

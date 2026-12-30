@@ -1,4 +1,11 @@
-import { parseMacros, type Macro, type MacroSpan } from "./parser.ts";
+import {
+  formatForRole,
+  MACRO_DEFS,
+  parseMacros,
+  type Macro,
+  type MacroDef,
+  type MacroFormat,
+} from "./parser.ts";
 
 export interface Selection {
   from: number;
@@ -18,32 +25,19 @@ function touches(sel: Selection, macro: Macro): boolean {
   return sel.from === sel.to && macro.from <= sel.from && sel.from < macro.to;
 }
 
-function classFor(kind: Macro["kind"], role: MacroSpan["role"]): string | undefined {
-  if (role === "before") return "prism-llm-before";
-  if (role === "content") {
-    if (kind === "LLM") return "prism-llm-after";
-    if (kind === "TODO") return "prism-todo-inline";
-    if (kind === "WIP") return "prism-wip-inline";
-    if (kind === "TOCITE") return "prism-tocite";
-    return undefined;
-  }
-  if (role === "header") {
-    if (kind === "TODO") return "prism-todo-header";
-    if (kind === "WIP") return "prism-wip-header";
-    return undefined;
-  }
-  if (role === "body") {
-    if (kind === "TODO") return "prism-todo-body";
-    if (kind === "WIP") return "prism-wip-body";
-    return undefined;
-  }
-  return undefined;
+function partFormat(def: MacroDef | undefined, role: string): MacroFormat {
+  return formatForRole(def, role as Parameters<typeof formatForRole>[1]) ?? {};
+}
+
+function formattedLabel(format: MacroFormat, fallback: string): string {
+  return `${format.prefix ?? ""}${format.fallback ?? fallback}${format.suffix ?? ""}`;
 }
 
 export function planDecorations(
   text: string,
   selections: Selection[],
   livePreview: boolean,
+  defs: MacroDef[] = MACRO_DEFS,
 ): DecorationSpec[] {
   if (!livePreview) return [];
 
@@ -73,77 +67,91 @@ export function planDecorations(
     }
   }
 
-  const macros = parseMacros(text);
+  const macros = parseMacros(text, defs);
   for (const macro of macros) {
+    const def = defs.find((d) => d.name === macro.kind);
     const editing = selections.some((sel) => touches(sel, macro));
 
     for (const span of macro.spans) {
       if (span.role === "syntax") continue;
-      const className = classFor(macro.kind, span.role);
-      if (className) marks.push({ from: span.from, to: span.to, type: "mark", className });
+      const format = formatForRole(def, span.role);
+      if (format?.className) {
+        marks.push({ from: span.from, to: span.to, type: "mark", className: format.className });
+      }
     }
 
     if (editing) continue;
 
-    if (macro.kind === "TBD") {
-      const span = macro.spans[0];
-      addReplace(span.from, span.to, "...", "prism-tbd");
+    const bracketIndex = macro.spans.findIndex((s) => s.role === "header" || s.role === "before");
+    const contentIndex = macro.spans.findIndex((s) => s.role === "content" || s.role === "body");
+    const bracketFormat = partFormat(def, macro.spans[bracketIndex]?.role ?? "header");
+    const contentRole = macro.spans[contentIndex]?.role ?? (macro.block ? "body" : "content");
+    const contentFormat = partFormat(def, contentRole);
+
+    if (bracketIndex < 0 && contentIndex < 0) {
+      const syntax = macro.spans[0];
+      const format = macro.block ? bracketFormat : contentFormat;
+      const label = macro.block
+        ? formattedLabel(bracketFormat, macro.kind)
+        : formattedLabel(contentFormat, macro.kind);
+      addReplace(syntax.from, syntax.to, label, format.className);
       continue;
     }
 
-    if (macro.kind === "LLM") {
+    if (macro.block && bracketIndex < 0) {
+      const label =
+        formattedLabel(bracketFormat, macro.kind) +
+        (bracketFormat.separator ?? "") +
+        (contentFormat.prefix ?? "");
+      let openerDone = false;
       for (let i = 0; i < macro.spans.length; i++) {
         const span = macro.spans[i];
         if (span.role !== "syntax") continue;
-        const previous = macro.spans[i - 1];
-        addReplace(span.from, span.to, previous?.role === "before" ? " " : "");
-      }
-      continue;
-    }
-
-    if (macro.kind === "TOCITE") {
-      const syntax = macro.spans.filter((s) => s.role === "syntax");
-      syntax.forEach((span, index) => {
-        addReplace(span.from, span.to, index === 0 ? "[" : "]");
-      });
-      continue;
-    }
-
-    // TODO / WIP
-    if (!macro.block) {
-      const hasContent = macro.spans.some((s) => s.role === "content");
-      if (!hasContent) {
-        const span = macro.spans[0];
-        const label = macro.kind === "TODO" ? "(TODO)" : "(WIP)";
-        addReplace(span.from, span.to, label, `prism-${macro.kind.toLowerCase()}-inline`);
-      } else {
-        for (const span of macro.spans) {
-          if (span.role === "syntax") addReplace(span.from, span.to, "");
+        if (i < contentIndex) {
+          if (!openerDone) {
+            addReplace(span.from, span.to, label, bracketFormat.className);
+            openerDone = true;
+          } else {
+            addReplace(span.from, span.to, "");
+          }
+        } else {
+          addReplace(span.from, span.to, contentFormat.suffix ?? "");
         }
       }
       continue;
     }
 
-    const headerIndex = macro.spans.findIndex((s) => s.role === "header");
-    const bodyIndex = macro.spans.findIndex((s) => s.role === "body");
-    const label = macro.kind === "TODO" ? "(TODO)" : "(WIP)";
+    for (let i = 0; i < macro.spans.length; i++) {
+      const span = macro.spans[i];
+      if (span.role !== "syntax") continue;
 
-    if (headerIndex >= 0) {
-      const beforeHeader = macro.spans[headerIndex - 1];
-      if (beforeHeader?.role === "syntax") addReplace(beforeHeader.from, beforeHeader.to, "(");
-      const afterHeader = macro.spans[headerIndex + 1];
-      if (afterHeader?.role === "syntax") addReplace(afterHeader.from, afterHeader.to, ")");
-      if (bodyIndex >= 0) {
-        const closing = macro.spans[bodyIndex + 1];
-        if (closing?.role === "syntax") addReplace(closing.from, closing.to, "");
+      let previous: Macro["spans"][number] | undefined;
+      for (let j = i - 1; j >= 0; j--) {
+        if (macro.spans[j].role !== "syntax") {
+          previous = macro.spans[j];
+          break;
+        }
       }
-    } else {
-      const opener = macro.spans[0];
-      addReplace(opener.from, opener.to, label, `prism-${macro.kind.toLowerCase()}-header`);
-      if (bodyIndex >= 0) {
-        const closing = macro.spans[bodyIndex + 1];
-        if (closing?.role === "syntax") addReplace(closing.from, closing.to, "");
+      let next: Macro["spans"][number] | undefined;
+      for (let j = i + 1; j < macro.spans.length; j++) {
+        if (macro.spans[j].role !== "syntax") {
+          next = macro.spans[j];
+          break;
+        }
       }
+
+      let replacement = "";
+      if (previous) {
+        const format = partFormat(def, previous.role);
+        replacement += format.suffix ?? "";
+        if (previous.role === "header" || previous.role === "before") {
+          replacement += format.separator ?? "";
+        }
+      }
+      if (next) {
+        replacement += partFormat(def, next.role).prefix ?? "";
+      }
+      addReplace(span.from, span.to, replacement);
     }
   }
 

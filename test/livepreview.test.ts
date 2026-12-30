@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { MACRO_DEFS, type MacroDef } from "../src/parser.ts";
 import { planDecorations, type Selection } from "../src/livepreview.ts";
 
 const plan = (text: string, selections: Selection[] = [], live = true) =>
@@ -80,6 +81,28 @@ test("nested LLM inside WIP does not duplicate or overlap replaces", () => {
   for (let i = 1; i < reps.length; i++) assert.ok(reps[i].from >= reps[i - 1].to);
   assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-llm-after"));
   assert.ok(ns.some((s) => s.type === "mark" && s.className === "prism-wip-body"));
+});
+
+test("custom command uses its content, bracket and block formats", () => {
+  const box: MacroDef = {
+    name: "BOX",
+    contentFormat: { className: "box-inline", prefix: "<", suffix: ">" },
+    bracketFormat: { className: "box-topic", prefix: "(", suffix: ")" },
+    blockFormat: { className: "box-body" },
+  };
+  const defs = [...MACRO_DEFS, box];
+  assert.deepEqual(planDecorations("\\BOX[idea]{text}", [], true, defs), [
+    { from: 0, to: 5, type: "replace", text: "(" },
+    { from: 5, to: 9, type: "mark", className: "box-topic" },
+    { from: 9, to: 11, type: "replace", text: ")" },
+    { from: 11, to: 15, type: "mark", className: "box-body" },
+    { from: 15, to: 16, type: "replace", text: "" },
+  ]);
+  assert.deepEqual(planDecorations("\\BOX{inline}", [], true, defs), [
+    { from: 0, to: 5, type: "replace", text: "<" },
+    { from: 5, to: 11, type: "mark", className: "box-inline" },
+    { from: 11, to: 12, type: "replace", text: ">" },
+  ]);
 });
 
 test("multi-line empty-topic blocks split replacements around newlines", () => {

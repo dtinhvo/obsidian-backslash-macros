@@ -1,4 +1,4 @@
-export type MacroKind = "TODO" | "WIP" | "LLM" | "TBD" | "TOCITE";
+export type MacroKind = string;
 export type MacroRole = "syntax" | "before" | "content" | "header" | "body";
 
 export interface MacroSpan {
@@ -15,24 +15,95 @@ export interface Macro {
   spans: MacroSpan[];
 }
 
+export interface MacroFormat {
+  className?: string;
+  prefix?: string;
+  suffix?: string;
+  separator?: string;
+  fallback?: string;
+}
+
+export interface MacroShape {
+  brackets?: "none" | "optional" | "history";
+  content?: "none" | "optional" | "required";
+  block?: boolean;
+  rejectBlankLines?: boolean;
+}
+
+export interface MacroDef {
+  name: string;
+  contentFormat?: MacroFormat;
+  bracketFormat?: MacroFormat;
+  blockFormat?: MacroFormat;
+  shape?: MacroShape;
+}
+
 interface Group {
   innerFrom: number;
   innerTo: number;
   end: number;
 }
 
-const NAMES: Array<[string, MacroKind]> = [
-  ["TOCITE", "TOCITE"],
-  ["TODO", "TODO"],
-  ["WIP", "WIP"],
-  ["LLM", "LLM"],
-  ["TBD", "TBD"],
+export const BUILTIN_MACROS: MacroDef[] = [
+  {
+    name: "TODO",
+    shape: { brackets: "optional", content: "optional", block: true },
+    contentFormat: { className: "prism-todo-inline", fallback: "(TODO)" },
+    bracketFormat: { className: "prism-todo-header", prefix: "(", suffix: ")", fallback: "TODO" },
+    blockFormat: { className: "prism-todo-body" },
+  },
+  {
+    name: "WIP",
+    shape: { brackets: "optional", content: "optional", block: true },
+    contentFormat: { className: "prism-wip-inline", fallback: "(WIP)" },
+    bracketFormat: { className: "prism-wip-header", prefix: "(", suffix: ")", fallback: "WIP" },
+    blockFormat: { className: "prism-wip-body" },
+  },
+  {
+    name: "LLM",
+    shape: { brackets: "history", content: "required", rejectBlankLines: true },
+    contentFormat: { className: "prism-llm-after" },
+    bracketFormat: { className: "prism-llm-before", separator: " " },
+  },
+  {
+    name: "TBD",
+    shape: { brackets: "none", content: "none" },
+    contentFormat: { className: "prism-tbd", fallback: "..." },
+  },
 ];
+
+export const CUSTOM_MACROS: MacroDef[] = [
+  {
+    name: "TOCITE",
+    shape: { brackets: "none", content: "required" },
+    contentFormat: { className: "prism-tocite", prefix: "[", suffix: "]" },
+  },
+];
+
+export const MACRO_DEFS: MacroDef[] = [...BUILTIN_MACROS, ...CUSTOM_MACROS];
+
+export function formatForRole(def: MacroDef | undefined, role: MacroRole): MacroFormat | undefined {
+  if (!def) return undefined;
+  if (role === "header" || role === "before") return def.bracketFormat;
+  if (role === "body") return def.blockFormat ?? def.contentFormat;
+  if (role === "content") return def.contentFormat;
+  return undefined;
+}
 
 const BLANK_LINE = /\n[ \t\r]*\n/;
 
 function isLetter(c: string | undefined): boolean {
   return c !== undefined && /[A-Za-z]/.test(c);
+}
+
+function shapeOf(def: MacroDef): Required<MacroShape> {
+  const shape = def.shape ?? {};
+  return {
+    brackets: shape.brackets ?? "optional",
+    content: shape.content ?? "required",
+    block: shape.block ?? def.blockFormat !== undefined,
+    rejectBlankLines: shape.rejectBlankLines ?? false,
+  };
 }
 
 function skipWhitespace(text: string, i: number): number {
@@ -185,133 +256,105 @@ function mathEnd(text: string, i: number): number | null {
   return null;
 }
 
-function parseTodoWip(
-  text: string,
-  start: number,
-  name: string,
-  afterCommand: number,
-): Macro | null {
-  const p = skipWhitespace(text, afterCommand);
-  if (text[p] === "[") {
-    const topic = readGroup(text, p, "[");
-    if (!topic) return null;
-    const q = skipWhitespace(text, topic.end);
-    let body: Group | null = null;
-    if (text[q] === "{") {
-      body = readGroup(text, q, "{");
+function hasBlankLine(text: string, group: Group): boolean {
+  return BLANK_LINE.test(text.slice(group.innerFrom, group.innerTo));
+}
+
+function parseMacroAt(text: string, start: number, def: MacroDef): Macro | null {
+  const shape = shapeOf(def);
+  const after = start + 1 + def.name.length;
+  const p = skipWhitespace(text, after);
+  const spans: MacroSpan[] = [];
+
+  if (shape.brackets === "optional") {
+    if (text[p] === "[") {
+      const bracket = readGroup(text, p, "[");
+      if (!bracket) return null;
+      const q = skipWhitespace(text, bracket.end);
+      let body: Group | null = null;
+      if (text[q] === "{") {
+        body = readGroup(text, q, "{");
+        if (!body) return null;
+      } else if (shape.content === "required") {
+        return null;
+      }
+      if (shape.rejectBlankLines) {
+        if (hasBlankLine(text, bracket) || (body && hasBlankLine(text, body))) return null;
+      }
+      addSpan(spans, "syntax", start, bracket.innerFrom);
+      addSpan(spans, shape.block ? "header" : "before", bracket.innerFrom, bracket.innerTo);
+      if (body) {
+        addSpan(spans, "syntax", bracket.innerTo, body.innerFrom);
+        addSpan(spans, shape.block ? "body" : "content", body.innerFrom, body.innerTo);
+        addSpan(spans, "syntax", body.innerTo, body.end);
+      } else {
+        addSpan(spans, "syntax", bracket.innerTo, bracket.end);
+      }
+      return {
+        kind: def.name,
+        from: start,
+        to: body ? body.end : bracket.end,
+        block: shape.block,
+        spans,
+      };
+    }
+    if (text[p] === "{") {
+      const body = readGroup(text, p, "{");
       if (!body) return null;
-    }
-    const spans: MacroSpan[] = [];
-    addSpan(spans, "syntax", start, topic.innerFrom);
-    addSpan(spans, "header", topic.innerFrom, topic.innerTo);
-    if (body) {
-      addSpan(spans, "syntax", topic.innerTo, body.innerFrom);
-      addSpan(spans, "body", body.innerFrom, body.innerTo);
+      if (shape.rejectBlankLines && hasBlankLine(text, body)) return null;
+      addSpan(spans, "syntax", start, body.innerFrom);
+      addSpan(spans, "content", body.innerFrom, body.innerTo);
       addSpan(spans, "syntax", body.innerTo, body.end);
-    } else {
-      addSpan(spans, "syntax", topic.innerTo, topic.end);
+      return { kind: def.name, from: start, to: body.end, block: false, spans };
     }
-    return {
-      kind: name as MacroKind,
-      from: start,
-      to: body ? body.end : topic.end,
-      block: true,
-      spans,
-    };
+    if (shape.content === "required") return null;
+    addSpan(spans, "syntax", start, after);
+    return { kind: def.name, from: start, to: after, block: false, spans };
   }
-  if (text[p] === "{") {
+
+  if (shape.brackets === "history") {
+    let q = p;
+    const slots: Group[] = [];
+    while (text[q] === "[") {
+      const slot = readGroup(text, q, "[");
+      if (!slot) return null;
+      slots.push(slot);
+      q = skipWhitespace(text, slot.end);
+    }
+    if (text[q] !== "{") return null;
+    const body = readGroup(text, q, "{");
+    if (!body) return null;
+    if (shape.rejectBlankLines && (hasBlankLine(text, body) || slots.some((s) => hasBlankLine(text, s)))) {
+      return null;
+    }
+    if (slots.length > 0) {
+      addSpan(spans, "syntax", start, slots[0].innerFrom);
+      addSpan(spans, "before", slots[0].innerFrom, slots[0].innerTo);
+      addSpan(spans, "syntax", slots[0].innerTo, body.innerFrom);
+    } else {
+      addSpan(spans, "syntax", start, body.innerFrom);
+    }
+    addSpan(spans, "content", body.innerFrom, body.innerTo);
+    addSpan(spans, "syntax", body.innerTo, body.end);
+    return { kind: def.name, from: start, to: body.end, block: false, spans };
+  }
+
+  if ((shape.content === "required" || shape.content === "optional") && text[p] === "{") {
     const body = readGroup(text, p, "{");
     if (!body) return null;
-    const spans: MacroSpan[] = [
-      { role: "syntax", from: start, to: body.innerFrom },
-      { role: "content", from: body.innerFrom, to: body.innerTo },
-      { role: "syntax", from: body.innerTo, to: body.end },
-    ];
-    return {
-      kind: name as MacroKind,
-      from: start,
-      to: body.end,
-      block: false,
-      spans,
-    };
-  }
-  return {
-    kind: name as MacroKind,
-    from: start,
-    to: afterCommand,
-    block: false,
-    spans: [{ role: "syntax", from: start, to: afterCommand }],
-  };
-}
-
-function parseLlm(text: string, start: number, afterCommand: number): Macro | null {
-  let p = skipWhitespace(text, afterCommand);
-  const slots: Group[] = [];
-  while (text[p] === "[") {
-    const g = readGroup(text, p, "[");
-    if (!g) return null;
-    slots.push(g);
-    p = skipWhitespace(text, g.end);
-  }
-  if (text[p] !== "{") return null;
-  const body = readGroup(text, p, "{");
-  if (!body) return null;
-  if (BLANK_LINE.test(text.slice(body.innerFrom, body.innerTo))) return null;
-  for (const slot of slots) {
-    if (BLANK_LINE.test(text.slice(slot.innerFrom, slot.innerTo))) return null;
-  }
-  const spans: MacroSpan[] = [];
-  if (slots.length > 0) {
-    addSpan(spans, "syntax", start, slots[0].innerFrom);
-    addSpan(spans, "before", slots[0].innerFrom, slots[0].innerTo);
-    addSpan(spans, "syntax", slots[0].innerTo, body.innerFrom);
-  } else {
+    if (shape.rejectBlankLines && hasBlankLine(text, body)) return null;
     addSpan(spans, "syntax", start, body.innerFrom);
+    addSpan(spans, "content", body.innerFrom, body.innerTo);
+    addSpan(spans, "syntax", body.innerTo, body.end);
+    return { kind: def.name, from: start, to: body.end, block: false, spans };
   }
-  addSpan(spans, "content", body.innerFrom, body.innerTo);
-  addSpan(spans, "syntax", body.innerTo, body.end);
-  return {
-    kind: "LLM",
-    from: start,
-    to: body.end,
-    block: false,
-    spans,
-  };
+  if (shape.content === "required") return null;
+  addSpan(spans, "syntax", start, after);
+  return { kind: def.name, from: start, to: after, block: false, spans };
 }
 
-function parseTocite(text: string, start: number, afterCommand: number): Macro | null {
-  const p = skipWhitespace(text, afterCommand);
-  if (text[p] !== "{") return null;
-  const body = readGroup(text, p, "{");
-  if (!body) return null;
-  const spans: MacroSpan[] = [];
-  addSpan(spans, "syntax", start, body.innerFrom);
-  addSpan(spans, "content", body.innerFrom, body.innerTo);
-  addSpan(spans, "syntax", body.innerTo, body.end);
-  return {
-    kind: "TOCITE",
-    from: start,
-    to: body.end,
-    block: false,
-    spans,
-  };
-}
-
-function parseMacroAt(text: string, i: number, name: string, kind: MacroKind): Macro | null {
-  const after = i + 1 + name.length;
-  if (kind === "TODO" || kind === "WIP") return parseTodoWip(text, i, name, after);
-  if (kind === "LLM") return parseLlm(text, i, after);
-  if (kind === "TOCITE") return parseTocite(text, i, after);
-  return {
-    kind: "TBD",
-    from: i,
-    to: after,
-    block: false,
-    spans: [{ role: "syntax", from: i, to: after }],
-  };
-}
-
-export function parseMacros(text: string): Macro[] {
+export function parseMacros(text: string, defs: MacroDef[] = MACRO_DEFS): Macro[] {
+  const ordered = [...defs].sort((a, b) => b.name.length - a.name.length);
   const out: Macro[] = [];
   let i = 0;
   while (i < text.length) {
@@ -356,11 +399,11 @@ export function parseMacros(text: string): Macro[] {
     }
 
     let matched: Macro | null = null;
-    for (const [name, kind] of NAMES) {
-      const cmd = "\\" + name;
+    for (const def of ordered) {
+      const cmd = "\\" + def.name;
       if (!text.startsWith(cmd, i)) continue;
       if (isLetter(text[i + cmd.length])) continue;
-      matched = parseMacroAt(text, i, name, kind);
+      matched = parseMacroAt(text, i, def);
       if (matched) break;
     }
     if (!matched) {
@@ -368,10 +411,10 @@ export function parseMacros(text: string): Macro[] {
       continue;
     }
     out.push(matched);
-    if (matched.block && (matched.kind === "TODO" || matched.kind === "WIP")) {
+    if (matched.block) {
       const body = matched.spans.find((s) => s.role === "body");
       if (body) {
-        const children = parseMacros(text.slice(body.from, body.to));
+        const children = parseMacros(text.slice(body.from, body.to), defs);
         for (const child of children) {
           out.push({
             kind: child.kind,

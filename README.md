@@ -29,6 +29,36 @@ text in Markdown (not a LaTeX comment); macros inside inline code, fenced code a
 The plugin is display-only: it never edits note text, and `llm.py` accept/reject
 operations are not implemented.
 
+## Custom commands
+
+Custom commands are declarative `MacroDef` entries with a command name and formatting
+for the brace content, bracket content and block body:
+
+| Field | Purpose |
+|---|---|
+| `name` | command name without the backslash |
+| `contentFormat` | formatting for `{}` inline content |
+| `bracketFormat` | formatting for `[]` content (header/option) |
+| `blockFormat` | formatting for the block body when a block command is used |
+| `shape` | optional syntax override (`brackets`, `content`, `block`, `rejectBlankLines`) |
+
+Each format accepts `className`, `prefix`, `suffix`, `separator` (between `[]` and `{}`)
+and `fallback` (text when the part is absent or empty). A custom definition defaults to
+optional `[]`, required `{}`, inline unless `blockFormat` is set:
+
+```ts
+{
+  name: "BOX",
+  contentFormat: { className: "box-inline", prefix: "<", suffix: ">" },
+  bracketFormat: { className: "box-topic", prefix: "(", suffix: ")" },
+  blockFormat: { className: "box-body" },
+}
+```
+
+`TOCITE` is the first entry in `CUSTOM_MACROS` in `src/parser.ts`; add more there and
+run `npm run build`. `\TODO`, `\WIP`, `\LLM` and `\TBD` are built-in definitions using
+the same abstraction.
+
 ## Install and development
 
 ```sh
@@ -69,4 +99,4 @@ npm run build
 - Reading view sees rendered text: Markdown turns `\\TODO` into `\TODO`, so the escaped
   form can render as a macro there (Live Preview and source mode keep it literal).
 - `%` is treated as ordinary text; Obsidian `%%` comments are left to Obsidian.
-- v0.1 has no settings tab or commands.
+- v0.1 has no settings tab; custom commands are defined in `CUSTOM_MACROS` in source.

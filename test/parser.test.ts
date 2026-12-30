@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMacros, type Macro } from "../src/parser.ts";
+import {
+  BUILTIN_MACROS,
+  CUSTOM_MACROS,
+  MACRO_DEFS,
+  parseMacros,
+  type Macro,
+  type MacroDef,
+} from "../src/parser.ts";
 
 function slices(text: string, m: Macro): Array<[string, string]> {
   return m.spans.map((s) => [s.role, text.slice(s.from, s.to)]);
@@ -100,6 +107,38 @@ test("TBD and TOCITE", () => {
   assert.deepEqual(slices("\\TOCITE{2011_Momotenko}", parseMacros("\\TOCITE{2011_Momotenko}")[0]), [
     ["syntax", "\\TOCITE{"],
     ["content", "2011_Momotenko"],
+    ["syntax", "}"],
+  ]);
+});
+
+test("TOCITE is defined as a custom command", () => {
+  assert.ok(CUSTOM_MACROS.some((def) => def.name === "TOCITE"));
+  assert.ok(!BUILTIN_MACROS.some((def) => def.name === "TOCITE"));
+});
+
+test("custom command formats [] and {} through its definition", () => {
+  const box: MacroDef = {
+    name: "BOX",
+    contentFormat: { className: "box-inline", prefix: "<", suffix: ">" },
+    bracketFormat: { className: "box-topic", prefix: "(", suffix: ")" },
+    blockFormat: { className: "box-body" },
+  };
+  const defs = [...MACRO_DEFS, box];
+  const text = "\\BOX[idea]{text} and \\BOX{inline}";
+  const ms = parseMacros(text, defs);
+  assert.deepEqual(ms.map((m) => m.kind), ["BOX", "BOX"]);
+  assert.equal(ms[0].block, true);
+  assert.equal(ms[1].block, false);
+  assert.deepEqual(slices(text, ms[0]), [
+    ["syntax", "\\BOX["],
+    ["header", "idea"],
+    ["syntax", "]{"],
+    ["body", "text"],
+    ["syntax", "}"],
+  ]);
+  assert.deepEqual(slices(text, ms[1]), [
+    ["syntax", "\\BOX{"],
+    ["content", "inline"],
     ["syntax", "}"],
   ]);
 });
