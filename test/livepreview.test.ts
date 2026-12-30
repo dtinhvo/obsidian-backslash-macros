@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planDecorations, type Selection } from "../src/livepreview.ts";
+
+const plan = (text: string, selections: Selection[] = [], live = true) =>
+  planDecorations(text, selections, live);
+
+test("collapsed inline and block forms", () => {
+  assert.deepEqual(plan("\\LLM[old]{new}"), [
+    { from: 0, to: 5, type: "replace", text: "" },
+    { from: 5, to: 8, type: "mark", className: "prism-llm-before" },
+    { from: 8, to: 10, type: "replace", text: " " },
+    { from: 10, to: 13, type: "mark", className: "prism-llm-after" },
+    { from: 13, to: 14, type: "replace", text: "" },
+  ]);
+  assert.deepEqual(plan("\\TODO{todo}"), [
+    { from: 0, to: 6, type: "replace", text: "" },
+    { from: 6, to: 10, type: "mark", className: "prism-todo-inline" },
+    { from: 10, to: 11, type: "replace", text: "" },
+  ]);
+  assert.deepEqual(plan("\\TODO[topic]{body}"), [
+    { from: 0, to: 6, type: "replace", text: "(" },
+    { from: 6, to: 11, type: "mark", className: "prism-todo-header" },
+    { from: 11, to: 13, type: "replace", text: ")" },
+    { from: 13, to: 17, type: "mark", className: "prism-todo-body" },
+    { from: 17, to: 18, type: "replace", text: "" },
+  ]);
+  assert.deepEqual(plan("\\TODO[]{body}")[0], { from: 0, to: 8, type: "replace", text: "(TODO)" });
+  assert.deepEqual(plan("\\TBD")[0], { from: 0, to: 4, type: "replace", text: "...", className: "prism-tbd" });
+  assert.deepEqual(plan("\\TODO").map((s) => s.text ?? s.className), ["(TODO)"]);
+  assert.deepEqual(plan("\\WIP{text}").find((s) => s.type === "mark")?.className, "prism-wip-inline");
+  assert.deepEqual(plan("\\TOCITE{arg}"), [
+    { from: 0, to: 8, type: "replace", text: "[" },
+    { from: 8, to: 11, type: "mark", className: "prism-tocite" },
+    { from: 11, to: 12, type: "replace", text: "]" },
+  ]);
+});
+
+test("cursor reveal, source mode and selection handling", () => {
+  assert.deepEqual(plan("\\TODO{todo}", [{ from: 3, to: 3 }]), [
+    { from: 6, to: 10, type: "mark", className: "prism-todo-inline" },
+  ]);
+  assert.deepEqual(plan("\\TODO{todo}", [], false), []);
+  assert.equal(
+    plan("\\TODO{a} \\TODO{b}", [{ from: 2, to: 2 }]).filter((s) => s.type === "replace").length,
+    2,
+  );
+});
+
+test("multi-line block replacements never cross newlines", () => {
+  const ml = "\\TODO[topic]{\nbody\n}";
+  const specs = plan(ml);
+  assert.ok(specs.filter((s) => s.type === "replace").every((s) => !ml.slice(s.from, s.to).includes("\n")));
+  assert.deepEqual(
+    specs.filter((s) => s.type === "replace").map((s) => [s.from, s.to, s.text]),
+    [
+      [0, 6, "("],
+      [11, 13, ")"],
+      [19, 20, ""],
+    ],
+  );
+
+  const ml2 = "\\WIP[idea]\n{\ntext\n}";
+  assert.ok(plan(ml2).filter((s) => s.type === "replace").every((s) => !ml2.slice(s.from, s.to).includes("\n")));
+});
+
+test("nested LLM inside WIP does not duplicate or overlap replaces", () => {
+  const nested = "\\WIP[x]{\n\\LLM{a}\n}";
+  const ns = plan(nested);
+  assert.ok(ns.some((s) => s.type === "replace" && nested.slice(s.from, s.to) === "\\LLM{"));
+  const replaceRanges = ns.filter((s) => s.type === "replace").map((s) => `${s.from}:${s.to}`);
+  assert.equal(new Set(replaceRanges).size, replaceRanges.length);
+});
