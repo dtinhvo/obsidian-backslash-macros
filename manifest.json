@@ -1,0 +1,9 @@
+{
+  "id": "prism-macros",
+  "name": "Prism Macros",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Render Prism manuscript macros (LLM, WIP, TODO, TBD, TOCITE) in Live Preview and Reading view.",
+  "author": "Tinh Vo",
+  "isDesktopOnly": false
+}
